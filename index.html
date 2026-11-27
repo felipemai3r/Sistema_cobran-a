@@ -187,6 +187,30 @@ td.marco{white-space:normal;min-width:200px;max-width:280px}
 .toast{position:fixed;left:50%;bottom:max(var(--space-layout-sm),env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:var(--z-toast);max-width:calc(100% - var(--space-32));padding:var(--space-component-md) var(--space-component-lg);background:var(--color-surface-inverted);color:var(--color-content-inverted);border-radius:var(--shape-container-sm);box-shadow:var(--elevation-sticky-toast);animation:toast-in var(--motion-duration-transition-enter) var(--motion-easing-enter)}
 .toast.bad{background:var(--color-feedback-error);color:var(--color-content-inverted)}
 
+/* registrar contato: escolha do cliente (combobox) */
+.pick-list{display:grid;gap:var(--space-component-xs);margin:var(--space-component-sm) 0 0;padding:0;list-style:none;max-height:min(360px,50vh);overflow-y:auto}
+.pick-opt{display:flex;align-items:center;gap:var(--space-component-md);padding:var(--space-component-sm) var(--space-component-md);border:1px solid var(--color-border-default);border-radius:var(--shape-interactive-md);background:var(--color-surface-base);cursor:pointer;transition-property:background-color,border-color;transition-duration:var(--motion-duration-interaction-fast);transition-timing-function:var(--motion-easing-productive)}
+.pick-opt:hover,.pick-opt[aria-selected="true"]{background:var(--color-action-surface);border-color:var(--color-border-accent)}
+.pick-opt .t{display:grid;flex:1;min-width:0}
+.pick-opt .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--font-weight-semibold)}
+.pick-opt .r{display:grid;justify-items:end;gap:var(--space-component-xs);flex-shrink:0;text-align:right}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-component-lg)}
+.stack:empty{display:none}
+.sel-cli{display:grid;gap:var(--space-component-md)}
+.sel-cli .nm{font-size:var(--type-label-lg-size);font-weight:var(--font-weight-semibold)}
+.sel-cli .acts{display:flex;flex-wrap:wrap;gap:var(--space-component-sm)}
+
+/* importar planilha do SI */
+.drop{position:relative;display:grid;justify-items:center;gap:var(--space-component-sm);padding:var(--space-layout-sm) var(--space-component-lg);border:2px dashed var(--color-border-strong);border-radius:var(--shape-container-md);background:var(--color-surface-subtle);text-align:center;cursor:pointer;transition-property:background-color,border-color;transition-duration:var(--motion-duration-interaction-fast);transition-timing-function:var(--motion-easing-productive)}
+.drop:hover,.drop.over{border-color:var(--color-border-accent);background:var(--color-action-surface)}
+.drop:focus-within{outline:3px solid var(--color-state-focus-ring);outline-offset:2px}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.drop .ico{width:var(--icon-size-comfortable);height:var(--icon-size-comfortable);color:var(--color-content-accent)}
+.drop b{font-weight:var(--font-weight-semibold)}
+.steps{display:grid;gap:var(--space-component-xs);margin:0 0 var(--space-component-md);padding-left:var(--space-component-xl)}
+.res-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-component-sm);margin-top:var(--space-component-lg)}
+.mini td.wrap-txt{white-space:normal;min-width:160px}
+
 footer{display:grid;gap:var(--space-component-xs);padding-block:var(--space-component-lg) 0}
 footer p{margin:0}
 
@@ -205,6 +229,10 @@ footer p{margin:0}
   .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1 * var(--grid-margin-xs));padding-inline:var(--grid-margin-xs)}
   .tabs::-webkit-scrollbar{display:none}
   .meta{display:none}
+  .tool,header.top .sep{display:none}
+  .pick-opt{flex-wrap:wrap;gap:var(--space-component-sm)}
+  .pick-opt .t{flex:1 1 100%}
+  .pick-opt .r{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-component-sm);text-align:left}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:0s!important;animation-iteration-count:1!important;transition-duration:0s!important}
@@ -240,6 +268,7 @@ footer p{margin:0}
     <div class="tool">Fila de Cobrança</div>
     <span class="arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="warning" id="demoPill" hidden>Modo demonstração</span>
     <div class="spacer"></div>
+    <button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="sm" id="btnNovo" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Registrar contato</button>
     <span class="arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="accent" id="userPill">—</span>
     <span class="meta" id="metaUpd">—</span>
     <button class="arrow-btn on-inverted" data-variant="secondary" data-tone="neutral" data-size="sm" id="btnSair" type="button">Sair</button>
@@ -253,6 +282,7 @@ footer p{margin:0}
       <select class="ctl" data-size="sm" id="fResp" aria-label="Responsável"></select>
       <select class="ctl" data-size="sm" id="fFaixa" aria-label="Faixa de atraso"><option value="">Todas as faixas</option></select>
       <span class="spacer"></span>
+      <button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" id="btnSI" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Conferir pagos no SI</button>
       <button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="sm" id="btnAtualizar" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar dados</button>
     </div>
     <div class="tabs" id="tabs" role="group" aria-label="Situação"></div>
@@ -263,7 +293,7 @@ footer p{margin:0}
   <div class="cards" id="cards"></div>
   <div class="section-label"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg><span id="listTitle">Clientes</span></div>
   <div class="panel">
-    <div class="tbl-top"><div class="tbl-count" id="tblCount"></div><div class="sm">Clique em um cliente para ver parcelas, histórico e registrar contato.</div></div>
+    <div class="tbl-top"><div class="tbl-count" id="tblCount"></div><div class="sm">Menor atraso primeiro (é quem mais paga). Clique no cliente para ver parcelas, histórico e registrar contato.</div></div>
     <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <div class="more" id="more" hidden><button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" id="btnMore" type="button"></button></div>
   </div>
@@ -274,7 +304,7 @@ footer p{margin:0}
 </main>
 
 <div class="scrim" id="scrim" hidden></div>
-<aside class="drawer" id="drawer" hidden aria-label="Detalhes do cliente"></aside>
+<aside class="drawer" id="drawer" hidden aria-label="Painel lateral"></aside>
 <div class="toast" id="toast" hidden></div>
 
 <script>
@@ -285,13 +315,15 @@ const CONFIG = {
   ENDPOINT_ACAO: '/cobranca/acao',
   USUARIOS: ['Lilian', 'Karen', 'Laucilene', 'Felipe'], // nomes exibidos no login (os responsáveis de carteira vêm da aba Config)
   PAGE_SIZE: 60,
-  AUTO_REFRESH_MIN: 15
+  AUTO_REFRESH_MIN: 15,
+  // leitor de .xlsx (SheetJS), baixado só quando alguém abre "Conferir pagos no SI"
+  XLSX_URL: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'
 };
 
 /* ================= STATE ================= */
 let TOKEN = null, USER = '', DEMO = false;
 let DATA = null;                     // resposta do GET
-const UI = { tab: 'contato', resp: '', faixa: '', busca: '', sort: null, dir: 1, shown: CONFIG.PAGE_SIZE, open: null };
+const UI = { tab: 'contato', resp: '', faixa: '', busca: '', sort: null, dir: 1, shown: CONFIG.PAGE_SIZE, open: null, modo: null };
 
 /* ================= HELPERS ================= */
 const $ = id => document.getElementById(id);
@@ -308,6 +340,19 @@ const fmtDT = s => { const d = parseD(s); return d ? fmtD(s) + ' ' + hm(d) : '�
 const today = () => DATA?.hoje || ymd(new Date());
 const nowStr = () => { const d = new Date(); return ymd(d) + 'T' + hm(d); };
 const daysBetween = (a, b) => Math.round((parseD(b) - parseD(a)) / 864e5);
+const r2 = x => Math.round((num(x) + Number.EPSILON) * 100) / 100;
+const semAcento = v => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const soDigitos = v => String(v ?? '').replace(/\D/g, '');
+const fmtCNPJ = v => { const d = soDigitos(v); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : (v || '—'); };
+// número vindo de planilha: 3611.57 | "3611.57" | "3.611,57" | "R$ 3.611,57"
+const numBR = v => { if (typeof v === 'number') return isFinite(v) ? v : 0; let s = String(v ?? '').replace(/[^\d.,-]/g, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); const n = parseFloat(s); return isFinite(n) ? n : 0; };
+// data vinda de planilha: Date | serial do Excel | "30/09/2026" | "30/09/2026 14:32" | "2026-09-30" -> "2026-09-30"
+function isoDe(v){
+  if (v instanceof Date) { const d = new Date(Math.floor((v.getTime() + 12*36e5) / 864e5) * 864e5); return isNaN(d) ? '' : d.toISOString().slice(0,10); }
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0,10);
+  const s = String(v ?? '').trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1]+'-'+m[2]+'-'+m[3];
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0') : '';
+}
 function toast(msg, bad){ const t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 3200); }
 
 /* ================= STATUS ================= */
@@ -324,7 +369,7 @@ function statusOf(f){
 const TAG = {
   'Sem contato':'accent','Em negociação':'warning','Retorno agendado':'neutral','Retorno hoje':'premium','Promessa de pagamento':'success',
   'Promessa quebrada':'error','Não cobrar – Saving CS':'inverted','Cancelamento agendado':'neutral','Aguardando':'neutral',
-  'Pago após cobrança':'success','Pago sem cobrança':'success','Fora da fila':'neutral'
+  'Pago após cobrança':'success','Pago sem cobrança':'success','Pago antes da fila (SI)':'neutral','Fora da fila':'neutral'
 };
 const STRIPE = { 'Promessa quebrada':'var(--color-feedback-error)', 'Retorno hoje':'var(--color-feedback-premium)', 'Sem contato':'var(--color-action-primary)', 'Em negociação':'var(--color-feedback-warning)', 'Promessa de pagamento':'var(--color-feedback-success)' };
 const badge = (txt, tone) => `<span class="arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="${tone || 'neutral'}">${esc(txt)}</span>`;
@@ -342,7 +387,12 @@ const TABS = [
   { id:'pagos',     label:'Pagos',              test:s => s.startsWith('Pago') },
   { id:'todos',     label:'Todos em aberto',    test:s => !s.startsWith('Pago') && s !== 'Aguardando' && s !== 'Fora da fila' }
 ];
-const PRIO = { 'Promessa quebrada':0, 'Retorno hoje':1, 'Sem contato':2, 'Em negociação':3, 'Promessa de pagamento':4, 'Retorno agendado':5, 'Cancelamento agendado':6, 'Não cobrar – Saving CS':7, 'Aguardando':8, 'Fora da fila':8, 'Pago após cobrança':9, 'Pago sem cobrança':9 };
+const PRIO = { 'Promessa quebrada':0, 'Retorno hoje':1, 'Sem contato':2, 'Em negociação':3, 'Promessa de pagamento':4, 'Retorno agendado':5, 'Cancelamento agendado':6, 'Não cobrar – Saving CS':7, 'Aguardando':8, 'Fora da fila':8, 'Pago após cobrança':9, 'Pago sem cobrança':9, 'Pago antes da fila (SI)':9 };
+// régua (mesmos textos do sync): usada para recalcular o cliente quando uma baixa do SI tira só parte das parcelas
+const MARCOS = [[3,'Bloqueio da plataforma'],[20,'Aviso de contrato ativo (e-mail)'],[30,'Aviso prévio de protesto'],[45,'Notificação formal de protesto'],[60,'Churn por inadimplência (validar com CS)']];
+const faixaDe = d => d<=5?'1–5':d<=10?'6–10':d<=15?'11–15':d<=20?'16–20':d<=25?'21–25':d<=30?'26–30':d<=45?'31–45':d<=60?'46–60':'60+';
+const marcoAt = d => { const m = MARCOS.filter(x => d >= x[0]).pop(); return m ? `D+${m[0]} · ${m[1]}` : ''; };
+const proxMarco = d => { const m = MARCOS.find(x => x[0] > d); if (!m) return ''; const n = m[0] - d; return `D+${m[0]} · ${m[1]} (em ${n} dia${n === 1 ? '' : 's'})`; };
 
 /* ================= API ================= */
 async function api(path, opts = {}){
@@ -376,8 +426,46 @@ function normalizar(){
   DATA.fila = (DATA.fila || []).map(f => ({ ...f, codigo: String(f.codigo ?? '') }));
   DATA.titulos = (DATA.titulos || []).map(t => ({ ...t, codigo: String(t.codigo ?? '') }));
   DATA.interacoes = (DATA.interacoes || []).map(i => ({ ...i, codigo: String(i.codigo ?? '') }));
+  DATA.baixas_si = (DATA.baixas_si || []).map(b => ({ ...b, titulo_id: String(b.titulo_id ?? '') })).filter(b => b.titulo_id);
   DATA.config = DATA.config || {};
   ['responsavel','canal','motivo','status','forma_acordo'].forEach(k => DATA.config[k] = DATA.config[k] || []);
+  DATA.config.params = DATA.config.params || {};
+  aplicarBaixas();
+}
+
+/* ================= BAIXAS DO SI =================
+   Parcela que a planilha do SI mostra como paga vira "paga" aqui na hora, para todas as operadoras
+   (a lista fica na aba Baixas_SI). O próximo sync do n8n grava o mesmo resultado na planilha. */
+function aplicarBaixas(){
+  const bx = new Map(DATA.baixas_si.map(b => [b.titulo_id, b]));
+  if (!bx.size) return 0;
+  const afetados = new Set();
+  DATA.titulos.forEach(t => {
+    const b = bx.get(String(t.titulo_id)); if (!b || t.pago === 'Sim') return;
+    Object.assign(t, { pago:'Sim', data_pagamento: b.data_pagamento || today(), status_sense: 'Baixa SI' + (b.status_si ? ` (${b.status_si})` : ''), _si: true });
+    afetados.add(t.codigo);
+  });
+  const p = DATA.config.params;
+  afetados.forEach(cod => {
+    const f = DATA.fila.find(x => x.codigo === cod);
+    if (!f || (f.situacao !== 'Na fila' && f.situacao !== 'Aguardando')) return;
+    const tits = DATA.titulos.filter(t => t.codigo === cod), abertos = tits.filter(t => t.pago !== 'Sim');
+    if (!abertos.length) {
+      const ent = f.data_entrada || '0000-00-00';
+      const ciclo = tits.filter(t => t.pago === 'Sim' && String(t.data_pagamento) >= ent);
+      const datas = tits.filter(t => t.pago === 'Sim').map(t => String(t.data_pagamento)).filter(Boolean).sort();
+      Object.assign(f, { situacao:'Pago', qtd_titulos_abertos:0, valor_aberto:0, multa_total:0, total_devido:0, venc_mais_antigo:'', dias_atraso_max:0, faixa:'', marco_atingido:'', proximo_marco:'',
+        data_pagamento: datas[datas.length - 1] || today(), valor_recuperado: r2(ciclo.reduce((s,t) => s + num(t.valor), 0)),
+        resultado: !ciclo.length ? 'Pago antes da fila (SI)' : num(f.qtd_contatos) > 0 ? 'Pago após cobrança' : 'Pago sem cobrança' });
+    } else {
+      const mais = abertos.reduce((a,b) => num(b.dias_atraso) > num(a.dias_atraso) ? b : a);
+      const d = num(mais.dias_atraso), va = abertos.reduce((s,t) => s + num(t.valor), 0), mt = abertos.reduce((s,t) => s + num(t.multa_dias) + num(t.multa_pct_valor), 0);
+      const entrada = f.organico === 'Sim' ? num(p.entrada_dias_organico || 6) : num(p.entrada_dias || 4);
+      Object.assign(f, { qtd_titulos_abertos:abertos.length, valor_aberto:r2(va), multa_total:r2(mt), total_devido:r2(va + mt), venc_mais_antigo: mais.vencimento_util || mais.vencimento,
+        dias_atraso_max:d, faixa:faixaDe(d), marco_atingido:marcoAt(d), proximo_marco:proxMarco(d), situacao: d >= entrada ? 'Na fila' : 'Aguardando' });
+    }
+  });
+  return afetados.size;
 }
 
 /* ================= FILTERS ================= */
@@ -447,8 +535,8 @@ const COLS = [
 ];
 function ordenar(rows){
   if (UI.sort){ const c = COLS.find(c => c.k === UI.sort); return rows.sort((a,b) => { const x = c.v(a), y = c.v(b); return (x > y ? 1 : x < y ? -1 : 0) * UI.dir; }); }
-  // padrão: prioridade da situação, depois quem está há mais tempo, depois maior valor
-  return rows.sort((a,b) => (PRIO[a._st] ?? 9) - (PRIO[b._st] ?? 9) || num(b.dias_atraso_max) - num(a.dias_atraso_max) || num(b.valor_aberto) - num(a.valor_aberto));
+  // padrão: prioridade da situação, depois MENOR atraso (nos primeiros dias a chance de pagar é maior), depois maior valor
+  return rows.sort((a,b) => (PRIO[a._st] ?? 9) - (PRIO[b._st] ?? 9) || num(a.dias_atraso_max) - num(b.dias_atraso_max) || num(b.valor_aberto) - num(a.valor_aberto));
 }
 function renderTabela(){
   const t = TABS.find(t => t.id === UI.tab);
@@ -480,10 +568,17 @@ function renderTabela(){
 }
 
 /* ================= DRAWER ================= */
+const ICO_X = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const btnFechar = () => `<button class="arrow-btn on-inverted icon-only" data-variant="ghost" data-tone="neutral" data-size="sm" type="button" id="drClose" aria-label="Fechar painel" title="Fechar (Esc)">${ICO_X}</button>`;
+function mostrarDrawer(label){
+  const dr = $('drawer'); dr.setAttribute('aria-label', label); dr.hidden = false; $('scrim').hidden = false;
+  $('drClose').onclick = fechar;
+}
+
 function abrir(cod, keepForm){
   const f0 = DATA.fila.find(f => f.codigo === cod); if (!f0) { fechar(); return; }
   const f = { ...f0, _st: statusOf(f0) };
-  UI.open = cod;
+  UI.open = cod; UI.modo = 'cliente';
   const tit = DATA.titulos.filter(t => t.codigo === cod && t.pago !== 'Sim').sort((a,b) => String(a.vencimento).localeCompare(String(b.vencimento)));
   const pagos = DATA.titulos.filter(t => t.codigo === cod && t.pago === 'Sim');
   const hist = DATA.interacoes.filter(i => i.codigo === cod).sort((a,b) => String(b.data_hora).localeCompare(String(a.data_hora)));
@@ -496,18 +591,18 @@ function abrir(cod, keepForm){
   else if (f.proximo_marco) alerts.push(`<div class="alert-box ab-gulf"><b>Próximo marco:</b> ${esc(f.proximo_marco)}</div>`);
   if (f.organico === 'Sim') alerts.push(`<div class="alert-box ab-green">Costuma pagar sozinho (orgânico): atrasos anteriores sempre pagos em até 5 dias.</div>`);
   if (f.situacao === 'Fora da fila') alerts.push(`<div class="alert-box ab-gulf"><b>Fora da fila:</b> cliente não está mais ativo no Sense (${esc(f.status_cliente_sense || 'inativo')}). Não entra na cobrança do piloto.</div>`);
-  if (f.situacao === 'Pago') alerts.push(`<div class="alert-box ab-green"><b>${esc(f._st)}</b> em ${fmtD(f.data_pagamento)} · ${brl(f.valor_recuperado)}</div>`);
+  if (f._st === 'Pago antes da fila (SI)') alerts.push(`<div class="alert-box ab-green"><b>Já estava pago no SI</b> em ${fmtD(f.data_pagamento)}. O Sense ainda não tinha dado baixa; não conta como valor recuperado.</div>`);
+  else if (f.situacao === 'Pago') alerts.push(`<div class="alert-box ab-green"><b>${esc(f._st)}</b> em ${fmtD(f.data_pagamento)} · ${brl(f.valor_recuperado)}</div>`);
 
   const respOpts = (DATA.config.responsavel.length ? DATA.config.responsavel : [f.responsavel]).map(r => `<option ${r===f.responsavel?'selected':''}>${esc(r)}</option>`).join('');
-  const opt = (arr, cur) => arr.map(x => `<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
   const dr = $('drawer');
   dr.innerHTML = `
     <div class="dr-head">
       <div class="ttl">
         <h2>${esc(f.cliente)}</h2>
-        <div class="dr-meta"><span>Código ${esc(f.codigo)}</span><span>·</span><span>CNPJ ${esc(f.cnpj)}</span><button class="copy" type="button" data-copy="${esc(f.cnpj)}">copiar</button>${tag(f._st)}</div>
+        <div class="dr-meta"><span>Código ${esc(f.codigo)}</span><span>·</span><span>CNPJ ${esc(fmtCNPJ(f.cnpj))}</span><button class="copy" type="button" data-copy="${esc(f.cnpj)}">copiar</button>${tag(f._st)}</div>
       </div>
-      <button class="arrow-btn on-inverted icon-only" data-variant="ghost" data-tone="neutral" data-size="sm" type="button" id="drClose" aria-label="Fechar painel" title="Fechar (Esc)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      ${btnFechar()}
     </div>
     <div class="dr-body">
       ${alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : ''}
@@ -532,12 +627,33 @@ function abrir(cod, keepForm){
           ${tit.map(t => `<tr><td>${fmtD(t.vencimento)}${t.vencimento_util && t.vencimento_util !== t.vencimento ? ` <span class="sm">(útil ${fmtD(t.vencimento_util)})</span>` : ''}</td><td class="r">${num(t.dias_atraso)}</td><td class="r">${brl(t.valor)}</td><td class="r">${brl(t.multa_dias)}</td><td class="r">${pct(t.multa_pct)} · ${brl(t.multa_pct_valor)}</td><td class="r"><b>${brl(t.total_devido)}</b></td></tr>`).join('')}
           </tbody><tfoot><tr><td>Total</td><td></td><td class="r">${brl(tot('valor'))}</td><td class="r">${brl(tot('multa_dias'))}</td><td class="r">${brl(tot('multa_pct_valor'))}</td><td class="r">${brl(tot('total_devido'))}</td></tr></tfoot></table></div>`
         : `<div class="empty compact">Nenhuma parcela em aberto.</div>`}
-        ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)})`).join(' · ')}</p>` : ''}
+        ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)}${String(t.status_sense).startsWith('Baixa SI') ? ', baixa pelo SI' : ''})`).join(' · ')}</p>` : ''}
       </div>
 
       <div class="dr-sec">
         <h3>Registrar contato</h3>
-        <form class="form" id="frm" autocomplete="off">
+        ${formHTML(f)}
+      </div>
+
+      <div class="dr-sec">
+        <h3>Histórico ${badge(hist.length)}</h3>
+        ${hist.length ? `<div class="timeline">${hist.map(i => `<div class="tl ${i.sucesso==='Sim'?'ok':'no'}">
+            <div class="h">${fmtDT(i.data_hora)} · ${esc(i.responsavel)} · ${esc(i.canal)} · ${esc(i.iniciado_por)}${i.sucesso ? ' · ' + (i.sucesso==='Sim'?'falou com o cliente':'sem sucesso') : ''}</div>
+            <div class="b">${tag(i.status_definido || '—')}${i.motivo_atraso ? badge(i.motivo_atraso) : ''}${i.promessa_data ? badge(`Promessa ${fmtD(i.promessa_data)} · ${brl(i.promessa_valor)}${i.forma_acordo ? ' · ' + i.forma_acordo : ''}`, 'success') : ''}${i.retorno_em ? badge(`Retorno ${fmtDT(i.retorno_em)}`, 'premium') : ''}</div>
+            ${i.resumo ? `<div class="txt">${esc(i.resumo)}</div>` : ''}
+          </div>`).join('')}</div>` : `<div class="empty compact">Nenhum contato registrado.</div>`}
+      </div>
+    </div>`;
+  mostrarDrawer('Detalhes do cliente');
+  document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.cod === cod));
+  ligarFicha(f); ligarForm(f);
+}
+function fechar(){ $('drawer').hidden = true; $('scrim').hidden = true; UI.open = null; UI.modo = null; document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel')); }
+
+// formulário de contato (usado na ficha do cliente e no "Registrar contato" do topo)
+function formHTML(f){
+  const opt = (arr, cur) => arr.map(x => `<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+  return `<form class="form" id="frm" autocomplete="off">
           <div class="field"><label class="arrow-label" for="fCanal">Canal</label><select class="ctl" id="fCanal">${opt(DATA.config.canal, 'WhatsApp')}</select></div>
           <div class="field"><span class="arrow-label" id="lblIni">Quem iniciou</span><div class="seg" role="radiogroup" aria-labelledby="lblIni">
             <label><input type="radio" name="fIni" value="Cobrança" checked><span>Cobrança</span></label>
@@ -557,35 +673,22 @@ function abrir(cod, keepForm){
           <div class="field full"><label class="arrow-label" for="fObs">Observação fixa do cliente <span class="muted">(opcional, substitui a atual)</span></label><input class="ctl" id="fObs" value="" placeholder="${esc(f.observacao || 'Ex.: falar com Juliana do financeiro (11) 9…')}"></div>
           <div class="err full" id="frmErr" role="alert" hidden></div>
           <div class="full form-actions"><button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="md" type="submit" id="btnSalvar">Salvar registro</button></div>
-        </form>
-      </div>
-
-      <div class="dr-sec">
-        <h3>Histórico ${badge(hist.length)}</h3>
-        ${hist.length ? `<div class="timeline">${hist.map(i => `<div class="tl ${i.sucesso==='Sim'?'ok':'no'}">
-            <div class="h">${fmtDT(i.data_hora)} · ${esc(i.responsavel)} · ${esc(i.canal)} · ${esc(i.iniciado_por)}${i.sucesso ? ' · ' + (i.sucesso==='Sim'?'falou com o cliente':'sem sucesso') : ''}</div>
-            <div class="b">${tag(i.status_definido || '—')}${i.motivo_atraso ? badge(i.motivo_atraso) : ''}${i.promessa_data ? badge(`Promessa ${fmtD(i.promessa_data)} · ${brl(i.promessa_valor)}${i.forma_acordo ? ' · ' + i.forma_acordo : ''}`, 'success') : ''}${i.retorno_em ? badge(`Retorno ${fmtDT(i.retorno_em)}`, 'premium') : ''}</div>
-            ${i.resumo ? `<div class="txt">${esc(i.resumo)}</div>` : ''}
-          </div>`).join('')}</div>` : `<div class="empty compact">Nenhum contato registrado.</div>`}
-      </div>
-    </div>`;
-  dr.hidden = false; $('scrim').hidden = false;
-  document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.cod === cod));
-  ligarForm(f);
+        </form>`;
 }
-function fechar(){ $('drawer').hidden = true; $('scrim').hidden = true; UI.open = null; document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel')); }
 
-function ligarForm(f){
-  const sync = () => { const st = $('fSt').value; document.querySelectorAll('#frm [data-when]').forEach(el => el.hidden = el.dataset.when !== st); };
-  $('fSt').onchange = sync; sync();
-  $('fSuc').onchange = () => { $('fSucTxt').textContent = $('fSuc').checked ? 'Sim' : 'Não'; };
-  $('drClose').onclick = fechar;
+function ligarFicha(f){
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('CNPJ copiado.'); } catch { toast('Não deu para copiar; selecione o CNPJ manualmente.', true); } });
   $('drResp').onchange = async e => {
     try { const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'atribuir', codigo:f.codigo, responsavel:e.target.value } });
       aplicarFila(r.fila); toast('Responsável alterado para ' + e.target.value + '.'); renderTudo(); }
     catch (err) { toast('Não foi possível trocar o responsável (' + err.message + ').', true); e.target.value = f.responsavel; }
   };
+}
+
+function ligarForm(f){
+  const sync = () => { const st = $('fSt').value; document.querySelectorAll('#frm [data-when]').forEach(el => el.hidden = el.dataset.when !== st); };
+  $('fSt').onchange = sync; sync();
+  $('fSuc').onchange = () => { $('fSucTxt').textContent = $('fSuc').checked ? 'Sim' : 'Não'; };
   $('frm').onsubmit = async e => {
     e.preventDefault();
     const st = $('fSt').value, er = $('frmErr'); er.hidden = true;
@@ -618,14 +721,299 @@ function ligarForm(f){
 }
 function aplicarFila(row){ if (!row) return; row = { ...row, codigo:String(row.codigo) }; const i = DATA.fila.findIndex(f => f.codigo === row.codigo); if (i >= 0) DATA.fila[i] = { ...DATA.fila[i], ...row }; }
 
+/* ================= REGISTRAR CONTATO (botão do topo) ================= */
+// busca por nome (sem acento, qualquer ordem de palavras), código ou CNPJ (com ou sem pontuação)
+function buscarClientes(q){
+  const nq = semAcento(q), dq = soDigitos(q);
+  if (!nq) return [];
+  const numerica = dq.length > 0 && dq.length === q.replace(/[\s.\-\/]/g, '').length;
+  const palavras = nq.split(/\s+/).filter(Boolean);
+  const res = [];
+  for (const f of DATA.fila){
+    const cnpj = soDigitos(f.cnpj), cod = semAcento(f.codigo); let score = -1;
+    if (numerica){
+      if (f.codigo === dq || cnpj === dq) score = 0;
+      else if (f.codigo.startsWith(dq)) score = 1;
+      else if (dq.length >= 3 && cnpj.includes(dq)) score = 2;
+    }
+    if (score < 0){
+      const nm = semAcento(f.cliente);
+      if (cod === nq) score = 0;
+      else if (palavras.every(p => nm.includes(p) || cod.includes(p))) score = nm.startsWith(nq) ? 1 : 3;
+    }
+    if (score >= 0) res.push({ f, score });
+  }
+  const ativo = f => f.situacao === 'Na fila' || f.situacao === 'Aguardando' ? 0 : 1;
+  return res.sort((a,b) => a.score - b.score || ativo(a.f) - ativo(b.f) || String(a.f.cliente).localeCompare(String(b.f.cliente))).slice(0, 8).map(x => x.f);
+}
+
+function abrirNovo(cod){
+  UI.open = null; UI.modo = 'novo';
+  document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel'));
+  $('drawer').innerHTML = `
+    <div class="dr-head">
+      <div class="ttl"><h2>Registrar contato</h2><div class="dr-meta"><span>Escolha o cliente pelo nome, código ou CNPJ</span></div></div>
+      ${btnFechar()}
+    </div>
+    <div class="dr-body">
+      <div class="dr-sec" id="pkBox">
+        <div class="field"><label class="arrow-label" for="pkQ">Cliente</label>
+          <input class="ctl" id="pkQ" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pkList" placeholder="Ex.: Alfa Licitações, 10137 ou 12.345.678/0001-90" autocomplete="off" spellcheck="false"></div>
+        <ul class="pick-list" id="pkList" role="listbox" aria-label="Clientes encontrados" hidden></ul>
+        <p class="sm note" id="pkInfo" aria-live="polite">Digite pelo menos 2 letras ou números.</p>
+      </div>
+      <div id="pkSel" class="stack"></div>
+    </div>`;
+  mostrarDrawer('Registrar contato');
+  const q = $('pkQ'), list = $('pkList'), info = $('pkInfo');
+  let achados = [], ativo = -1;
+  const marcar = i => {
+    ativo = i;
+    list.querySelectorAll('[role=option]').forEach((li, k) => li.setAttribute('aria-selected', String(k === i)));
+    const li = list.querySelector(`[data-i="${i}"]`);
+    if (li) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block:'nearest' }); } else q.removeAttribute('aria-activedescendant');
+  };
+  const listar = () => {
+    const txt = q.value.trim();
+    achados = txt.length >= 2 || (soDigitos(txt).length >= 1 && soDigitos(txt).length === txt.length) ? buscarClientes(txt) : [];
+    list.innerHTML = achados.map((f, i) => { const st = statusOf(f); const aberto = f.situacao === 'Na fila' || f.situacao === 'Aguardando';
+      return `<li class="pick-opt" role="option" id="pk-${i}" data-i="${i}" aria-selected="false">
+        <span class="t"><span class="nm">${esc(f.cliente)}</span><span class="sm">Cód. ${esc(f.codigo)} · CNPJ ${esc(fmtCNPJ(f.cnpj))}${f.responsavel ? ' · ' + esc(f.responsavel) : ''}</span></span>
+        <span class="r">${tag(st)}<span class="sm num">${aberto ? `${num(f.dias_atraso_max)}d · ${brl(f.valor_aberto)}` : f.situacao === 'Pago' ? 'pago em ' + fmtD(f.data_pagamento) : ''}</span></span></li>`; }).join('');
+    list.hidden = !achados.length; q.setAttribute('aria-expanded', String(achados.length > 0));
+    info.textContent = !txt || txt.length < 2 && !soDigitos(txt) ? 'Digite pelo menos 2 letras ou números.' : achados.length ? (achados.length === 8 ? 'Mostrando os 8 primeiros; refine a busca se não achar.' : '') : 'Nenhum cliente da fila com esse nome, código ou CNPJ. Só dá para registrar contato de quem está na planilha da fila.';
+    marcar(achados.length ? 0 : -1);
+  };
+  q.oninput = listar;
+  q.onkeydown = e => {
+    if (e.key === 'ArrowDown' && achados.length) { e.preventDefault(); marcar(Math.min(ativo + 1, achados.length - 1)); }
+    else if (e.key === 'ArrowUp' && achados.length) { e.preventDefault(); marcar(Math.max(ativo - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (achados[ativo]) escolher(achados[ativo].codigo); }
+  };
+  list.onclick = e => { const li = e.target.closest('[data-i]'); if (li) escolher(achados[+li.dataset.i].codigo); };
+  const escolher = codigo => {
+    const f0 = DATA.fila.find(x => x.codigo === codigo); if (!f0) return;
+    const f = { ...f0, _st: statusOf(f0) }, aberto = f.situacao === 'Na fila' || f.situacao === 'Aguardando';
+    $('pkBox').hidden = true;
+    $('pkSel').innerHTML = `
+      <div class="dr-sec">
+        <h3>Cliente ${tag(f._st)}</h3>
+        <div class="sel-cli">
+          <div><div class="nm">${esc(f.cliente)}</div><div class="sm">Cód. ${esc(f.codigo)} · CNPJ ${esc(fmtCNPJ(f.cnpj))}</div></div>
+          <div class="kv">
+            <div><div class="k">Em aberto</div><div class="vv num">${aberto ? brl(f.valor_aberto) : '—'}</div></div>
+            <div><div class="k">Com multa</div><div class="vv num danger">${aberto ? brl(f.total_devido) : '—'}</div></div>
+            <div><div class="k">Maior atraso</div><div class="vv num">${aberto ? num(f.dias_atraso_max) + ' dias' : '—'}</div></div>
+            <div><div class="k">Responsável</div><div class="vv">${esc(f.responsavel || '—')}</div></div>
+          </div>
+          ${f.observacao ? `<div class="alert-box ab-gulf"><b>Obs.:</b> ${esc(f.observacao)}</div>` : ''}
+          <div class="acts">
+            <button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" type="button" id="pkTroca">Trocar cliente</button>
+            <button class="arrow-btn" data-variant="ghost" data-tone="accent" data-size="sm" type="button" id="pkFicha">Ver ficha completa</button>
+          </div>
+        </div>
+      </div>
+      <div class="dr-sec"><h3>Registrar contato</h3>${formHTML(f)}</div>`;
+    $('pkTroca').onclick = () => { $('pkSel').innerHTML = ''; $('pkBox').hidden = false; q.select(); q.focus(); };
+    $('pkFicha').onclick = () => abrir(f.codigo);
+    ligarForm(f);
+    $('fCanal').focus();
+  };
+  if (cod) escolher(cod); else q.focus();
+}
+
+/* ================= CONFERIR PAGOS NO SI (importar planilha) ================= */
+function carregarXLSX(){
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (!carregarXLSX.p) carregarXLSX.p = new Promise((ok, falha) => {
+    const sc = document.createElement('script'); sc.src = CONFIG.XLSX_URL; sc.async = true;
+    sc.onload = () => window.XLSX ? ok(window.XLSX) : falha(new Error('leitor de planilha indisponível'));
+    sc.onerror = () => { carregarXLSX.p = null; falha(new Error('não consegui baixar o leitor de planilhas; verifique a internet')); };
+    document.head.appendChild(sc);
+  });
+  return carregarXLSX.p;
+}
+
+// Acha a linha de cabeçalho da exportação do SI e as colunas que interessam.
+// Layout do SI: linha 1 título, linha 2 grupos, linha 3 cabeçalho. "Pagamento" aparece 2x:
+// a 1ª (antes de Vencimento) é o status do título; a 2ª (depois) é a data do pagamento.
+function colunasSI(rows){
+  for (let i = 0; i < Math.min(rows.length, 20); i++){
+    const h = (rows[i] || []).map(semAcento), at = n => h.indexOf(n);
+    const venc = at('vencimento'); if (venc < 0) continue;
+    const pag = h.map((x, j) => x === 'pagamento' ? j : -1).filter(j => j >= 0);
+    const c = { linha:i, venc, empresa:at('empresa'), cnpj: at('cpf/cnpj') >= 0 ? at('cpf/cnpj') : at('cnpj'), cliente:at('cliente'), nfse:at('nfse'), origem:at('origem'),
+      transacao:at('transacao'), pago:at('r$ pago'), status: pag.find(j => j < venc) ?? at('status pagamento'), dtpag: pag.find(j => j > venc) ?? at('data pagamento') };
+    if (c.status === undefined) c.status = -1;
+    if (c.dtpag === undefined) c.dtpag = -1;
+    if ((c.empresa >= 0 || c.cnpj >= 0) && c.status >= 0) return c;
+  }
+  return null;
+}
+
+// Liquidado = pago. Autorizado (cartão) com data de transação = pago (só falta a adquirente liquidar).
+function situacaoSI(st, transacao){
+  const s = semAcento(st);
+  if (s === 'liquidado') return 'pago';
+  if (s === 'autorizado' && isoDe(transacao)) return 'pago';
+  if (s === 'cancelado' || s === 'cobranca indevida') return 'cancelado';
+  return 'aberto';
+}
+
+// Cruza as linhas do SI com as parcelas em aberto da fila.
+// Chave 1: NFSe do SI = ref_doc do Sense (conferindo o cliente). Chave 2: Empresa (ou CNPJ) + vencimento.
+function cruzarSI(rows, c){
+  const abertos = DATA.titulos.filter(t => t.pago !== 'Sim');
+  const porNf = new Map(), porVenc = new Map();
+  abertos.forEach(t => {
+    if (t.ref_doc) porNf.set(String(t.ref_doc).trim(), t);
+    const k = t.codigo + '|' + String(t.vencimento).slice(0,10);
+    (porVenc.get(k) || porVenc.set(k, []).get(k)).push(t);
+  });
+  const codPorCnpj = new Map(DATA.fila.filter(f => soDigitos(f.cnpj)).map(f => [soDigitos(f.cnpj), f.codigo]));
+  const v = (r, j) => j >= 0 ? r[j] : '';
+  const achou = new Map(); let lidas = 0;
+  for (let i = c.linha + 1; i < rows.length; i++){
+    const r = rows[i]; if (!r) continue;
+    const venc = isoDe(v(r, c.venc)); if (!venc) continue;
+    lidas++;
+    const cod = String(v(r, c.empresa) ?? '').trim() || codPorCnpj.get(soDigitos(v(r, c.cnpj))) || '';
+    const nf = String(v(r, c.nfse) ?? '').trim();
+    let t = nf && porNf.get(nf), viaNf = !!t;
+    if (t && cod && t.codigo !== cod) { t = null; viaNf = false; }
+    if (!t && cod) t = (porVenc.get(cod + '|' + venc) || []).find(x => !achou.has(String(x.titulo_id)) || !achou.get(String(x.titulo_id)).viaNf);
+    if (!t) continue;
+    const id = String(t.titulo_id), ant = achou.get(id);
+    if (ant && (ant.viaNf || !viaNf)) continue;
+    const st = String(v(r, c.status) ?? '').trim(), tr = v(r, c.transacao);
+    achou.set(id, { t, viaNf, status_si: st, sit: situacaoSI(st, tr), data_pagamento: isoDe(v(r, c.dtpag)) || isoDe(tr), valor_pago: c.pago >= 0 ? numBR(v(r, c.pago)) : '' });
+  }
+  const todos = [...achou.values()];
+  return { lidas, abertos: abertos.length, pagos: todos.filter(x => x.sit === 'pago'), cancelados: todos.filter(x => x.sit === 'cancelado'),
+    emAbertoSI: todos.filter(x => x.sit === 'aberto').length, naoAchados: abertos.length - todos.length };
+}
+
+function abrirSI(){
+  UI.open = null; UI.modo = 'si';
+  document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel'));
+  const ult = DATA.baixas_si.slice().sort((a,b) => String(b.importado_em).localeCompare(String(a.importado_em)))[0];
+  $('drawer').innerHTML = `
+    <div class="dr-head">
+      <div class="ttl"><h2>Conferir pagos no SI</h2><div class="dr-meta"><span>Tira da fila quem já pagou e o Sense ainda não baixou</span></div></div>
+      ${btnFechar()}
+    </div>
+    <div class="dr-body">
+      <div class="dr-sec">
+        <h3>Planilha de exportação do SI</h3>
+        <ol class="steps sm">
+          <li>No SI, exporte a lista de títulos para Excel (a mesma exportação de sempre, com as colunas <b>Empresa</b>, <b>NFSe</b>, <b>Vencimento</b> e <b>Pagamento</b>).</li>
+          <li>Solte o arquivo abaixo. A página cruza com as parcelas em aberto da fila e mostra o que já está pago, antes de gravar.</li>
+        </ol>
+        <label class="drop" id="siDrop">
+          <input type="file" id="siFile" accept=".xlsx,.xls,.csv">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+          <span><b>Escolher arquivo</b> ou arrastar para cá</span>
+          <span class="sm">.xlsx, .xls ou .csv · o arquivo é lido aqui no navegador</span>
+        </label>
+        ${ult ? `<p class="sm note">Última conferência: ${fmtDT(ult.importado_em)}${ult.importado_por ? ' por ' + esc(ult.importado_por) : ''} · ${DATA.baixas_si.length} parcela${DATA.baixas_si.length === 1 ? '' : 's'} baixada${DATA.baixas_si.length === 1 ? '' : 's'} pelo SI até agora.</p>` : ''}
+      </div>
+      <div id="siRes" aria-live="polite"></div>
+    </div>`;
+  mostrarDrawer('Conferir pagos no SI');
+  const drop = $('siDrop'), inp = $('siFile');
+  inp.onchange = () => { if (inp.files[0]) processarArquivoSI(inp.files[0]); };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) processarArquivoSI(f); };
+}
+
+async function processarArquivoSI(file){
+  const res = $('siRes');
+  const erro = msg => { res.innerHTML = `<div class="err">${msg}</div>`; };
+  res.innerHTML = `<div class="dr-sec"><div class="empty compact">Lendo <b>${esc(file.name)}</b>… planilhas grandes levam alguns segundos.</div></div>`;
+  let rows;
+  try {
+    const X = await carregarXLSX();
+    const wb = X.read(await file.arrayBuffer(), { type:'array', cellDates:true, dense:true });
+    rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, raw:true, defval:'' });
+  } catch (e) { erro(`Não consegui ler o arquivo (${esc(e.message)}). Confira se é a exportação do SI em .xlsx ou .csv.`); return; }
+  const c = colunasSI(rows);
+  if (!c) { erro('Não achei as colunas da exportação do SI (Vencimento, Pagamento e Empresa ou CPF/CNPJ). Confira se é a planilha de títulos.'); return; }
+  const r = cruzarSI(rows, c);
+  mostrarResultadoSI(r, file.name);
+}
+
+function mostrarResultadoSI(r, nome){
+  const res = $('siRes'), soma = (a, k) => a.reduce((s, x) => s + num(x.t[k]), 0);
+  // agrupa por cliente e mostra o efeito na fila
+  const porCli = new Map();
+  r.pagos.forEach(x => { const k = x.t.codigo; (porCli.get(k) || porCli.set(k, []).get(k)).push(x); });
+  const linhas = [...porCli.entries()].map(([cod, xs]) => {
+    const f = DATA.fila.find(y => y.codigo === cod) || { cliente: xs[0].t.cliente, codigo: cod };
+    const ficam = DATA.titulos.filter(t => t.codigo === cod && t.pago !== 'Sim').length - xs.length;
+    return { f, xs, ficam, valor: xs.reduce((s, x) => s + num(x.t.valor), 0), data: xs.map(x => x.data_pagamento).filter(Boolean).sort().pop() || '' };
+  }).sort((a, b) => a.ficam - b.ficam || b.valor - a.valor);
+  const saem = linhas.filter(l => l.ficam <= 0).length;
+  const LIM = 150;
+  res.innerHTML = `
+    <div class="dr-sec">
+      <h3>Resultado <span class="sm">${esc(nome)}</span></h3>
+      <div class="kv">
+        <div><div class="k">Linhas lidas no SI</div><div class="vv num">${r.lidas.toLocaleString('pt-BR')}</div></div>
+        <div><div class="k">Já pagas no SI</div><div class="vv num">${r.pagos.length} · ${brl(soma(r.pagos, 'valor'))}</div></div>
+        <div><div class="k">Clientes que saem da fila</div><div class="vv num">${saem}</div></div>
+        <div><div class="k">Em aberto também no SI</div><div class="vv num">${r.emAbertoSI}</div></div>
+      </div>
+      ${r.naoAchados > 0 ? `<p class="sm note">${r.naoAchados} de ${r.abertos} parcelas em aberto da fila não aparecem no arquivo (exportação filtrada por período ou parcela de outro tipo). Elas continuam como estão.</p>` : ''}
+      ${r.cancelados.length ? `<div class="alert-box ab-orange obs"><b>${r.cancelados.length} parcela${r.cancelados.length > 1 ? 's' : ''} cancelada${r.cancelados.length > 1 ? 's' : ''} no SI</b> ainda aparece${r.cancelados.length > 1 ? 'm' : ''} como em aberto na fila: ${r.cancelados.slice(0, 5).map(x => esc(x.t.cliente) + ' (' + fmtD(x.t.vencimento) + ')').join(' · ')}${r.cancelados.length > 5 ? '…' : ''}. Não foram baixadas; avise o Felipe.</div>` : ''}
+      ${linhas.length ? `
+        <div class="mini-wrap obs"><table class="mini"><thead><tr><th>Cliente · pago no SI em</th><th class="r">Parc.</th><th class="r">Valor</th><th>Na fila</th></tr></thead><tbody>
+          ${linhas.slice(0, LIM).map(l => `<tr><td class="wrap-txt"><b>${esc(l.f.cliente)}</b><br><span class="sm">Cód. ${esc(l.f.codigo)} · ${fmtD(l.data)} · ${esc([...new Set(l.xs.map(x => x.status_si))].join(', '))}</span></td><td class="r">${l.xs.length}</td><td class="r">${brl(l.valor)}</td><td>${l.ficam <= 0 ? badge('Sai da fila', 'success') : badge(`Fica com ${l.ficam}`, 'neutral')}</td></tr>`).join('')}
+        </tbody></table></div>
+        ${linhas.length > LIM ? `<p class="sm note">+ ${linhas.length - LIM} clientes não listados (entram na baixa do mesmo jeito).</p>` : ''}
+        <div class="err" id="siErr" role="alert" hidden></div>
+        <div class="res-actions">
+          <button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="md" type="button" id="siOutro">Escolher outro arquivo</button>
+          <button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="md" type="button" id="siAplicar">Dar baixa em ${r.pagos.length} parcela${r.pagos.length > 1 ? 's' : ''}</button>
+        </div>`
+      : `<div class="alert-box ab-green obs">Nenhuma parcela em aberto da fila consta como paga nesse arquivo. A fila já está em dia com o SI.</div>
+         <div class="res-actions"><button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="md" type="button" id="siOutro">Escolher outro arquivo</button></div>`}
+    </div>`;
+  $('siOutro').onclick = () => { $('siFile').value = ''; $('siFile').click(); };
+  if (!linhas.length) return;
+  $('siAplicar').onclick = async () => {
+    const b = $('siAplicar'), er = $('siErr'); er.hidden = true; b.disabled = true; b.textContent = 'Gravando…';
+    const baixas = r.pagos.map(x => ({ titulo_id: String(x.t.titulo_id), ref_doc: String(x.t.ref_doc || ''), codigo: x.t.codigo, cliente: x.t.cliente, vencimento: x.t.vencimento,
+      valor: num(x.t.valor), status_si: x.status_si, data_pagamento: x.data_pagamento, valor_pago: x.valor_pago }));
+    try {
+      const resp = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'importar_si', importado_por: USER, baixas } });
+      const gravadas = Array.isArray(resp.baixas) && resp.baixas.length ? resp.baixas : baixas.map(x => ({ ...x, importado_em: nowStr(), importado_por: USER }));
+      const ids = new Set(gravadas.map(x => String(x.titulo_id)));
+      DATA.baixas_si = DATA.baixas_si.filter(x => !ids.has(x.titulo_id)).concat(gravadas.map(x => ({ ...x, titulo_id: String(x.titulo_id) })));
+      const n = aplicarBaixas();
+      renderTudo();
+      res.innerHTML = `<div class="alert-box ab-green"><b>Pronto:</b> ${baixas.length} parcela${baixas.length > 1 ? 's' : ''} baixada${baixas.length > 1 ? 's' : ''} pelo SI · ${saem} cliente${saem === 1 ? '' : 's'} saiu${saem === 1 ? '' : 'ram'} da fila · ${n} cliente${n === 1 ? '' : 's'} atualizado${n === 1 ? '' : 's'}. As outras operadoras veem ao atualizar a página; a planilha é acertada no próximo sync.</div>`;
+      toast('Baixas do SI gravadas.');
+    } catch (err) {
+      er.textContent = err.message === 'acao_invalida' || /HTTP 5/.test(err.message)
+        ? 'O n8n ainda não está pronto para receber as baixas do SI (falta a aba Baixas_SI ou a nova versão do workflow 03). Nada foi alterado; avise o Felipe.'
+        : 'Não foi possível gravar (' + err.message + '). Nada foi alterado; tente de novo.';
+      er.hidden = false;
+      b.disabled = false; b.textContent = `Dar baixa em ${r.pagos.length} parcela${r.pagos.length > 1 ? 's' : ''}`;
+    }
+  };
+}
+
 /* ================= EVENTS ================= */
 $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; UI.tab = b.dataset.tab; UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('fResp').onchange = e => { UI.resp = e.target.value; try { localStorage.setItem('cob_resp', UI.resp); } catch {} UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('fFaixa').onchange = e => { UI.faixa = e.target.value; UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('fBusca').oninput = e => { UI.busca = e.target.value.trim(); UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('btnAtualizar').onclick = () => carregar(true);
+$('btnNovo').onclick = () => abrirNovo();
+$('btnSI').onclick = () => abrirSI();
 $('btnMore').onclick = () => { UI.shown += CONFIG.PAGE_SIZE; renderTabela(); };
-$('tbl').tHead.onclick = e => { const th = e.target.closest('[data-sort]'); if (!th) return; const k = th.dataset.sort; if (UI.sort === k) UI.dir = -UI.dir; else { UI.sort = k; UI.dir = (k==='cliente'||k==='responsavel')?1:-1; } renderTabela(); };
+$('tbl').tHead.onclick = e => { const th = e.target.closest('[data-sort]'); if (!th) return; const k = th.dataset.sort; if (UI.sort === k) UI.dir = -UI.dir; else { UI.sort = k; UI.dir = (k==='cliente'||k==='responsavel'||k==='dias_atraso_max')?1:-1; } renderTabela(); };
 $('tbl').tBodies[0].onclick = e => { const tr = e.target.closest('tr[data-cod]'); if (tr) abrir(tr.dataset.cod); };
 $('scrim').onclick = fechar;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('drawer').hidden) fechar(); });
@@ -665,10 +1053,8 @@ function demoData(){
   const nomes = ['Alfa Licitações Ltda','Brasil Norte Distribuidora','Camargo & Filhos Engenharia','Delta Med Suprimentos','Estrela Comércio de Papéis','Fonseca Serviços Gerais','Gama Tecnologia Hospitalar','Horizonte Construções','Ipê Alimentos','Jatobá Transportes','Kappa Informática','Lumen Equipamentos','Monte Verde Saneamento','Nova Era Uniformes','Ômega Laboratórios','Pioneira Móveis','Quantum Elétrica','Rio Claro Asfaltos','Solaris Energia','Tropical Limpeza','União Farma','Vale do Sul Gráfica','Wave Consultoria','Xingu Madeiras','Yara Odonto','Zênite Segurança','Aurora Medicamentos','Boa Vista Reciclagem','Cristal Vidros','Dínamo Motores'];
   const resp = ['Lilian','Karen'], cs = ['Ana Paula','Isabel Rocha','Marcos Vinicius','Nilton Barbosa'];
   const fila = [], titulos = [], inter = [];
-  const marco = d => { const M=[[3,'Bloqueio da plataforma'],[20,'Aviso de contrato ativo'],[30,'Aviso prévio de protesto'],[45,'Notificação formal de protesto'],[60,'Churn por inadimplência (validar com CS)']];
-    const at = M.filter(m => d >= m[0]).pop(), nx = M.find(m => d < m[0]);
-    return [at ? `D+${at[0]} · ${at[1]}` : '', nx ? `D+${nx[0]} · ${nx[1]} (em ${nx[0]-d} dias)` : ''] };
-  const faixa = d => d<=5?'1–5':d<=10?'6–10':d<=15?'11–15':d<=20?'16–20':d<=25?'21–25':d<=30?'26–30':d<=45?'31–45':d<=60?'46–60':'60+';
+  const marco = d => [marcoAt(d), proxMarco(d)];
+  const faixa = faixaDe;
   const cenarios = ['Sem contato','Sem contato','Sem contato','Sem contato','Em negociação','Promessa de pagamento','Promessa quebrada','Retorno hoje','Retorno agendado','Não cobrar – Saving CS','Cancelamento agendado','Aguardando','Pago após','Pago sem'];
   let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
   nomes.forEach((nm, i) => {
@@ -711,7 +1097,9 @@ function demoData(){
 async function demoApi(path, opts){
   await new Promise(r => setTimeout(r, 250));
   if (path === CONFIG.ENDPOINT_DADOS) return DATA;
-  const b = opts.body || {}; const f = DATA.fila.find(x => x.codigo === String(b.codigo));
+  const b = opts.body || {};
+  if (b.acao === 'importar_si') { const now = nowStr(); return { ok:true, gravadas:(b.baixas||[]).length, baixas:(b.baixas||[]).map(x => ({ ...x, importado_em:now, importado_por:b.importado_por })) }; }
+  const f = DATA.fila.find(x => x.codigo === String(b.codigo));
   if (!f) throw new Error('cliente_nao_encontrado');
   if (b.acao === 'atribuir') { f.responsavel = b.responsavel; return { ok:true, fila:{ ...f } }; }
   if (b.acao === 'registrar') {

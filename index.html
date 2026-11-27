@@ -404,8 +404,10 @@ async function api(path, opts = {}){
   });
   if (res.status === 401) throw new Error('nao_autorizado');
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const j = await res.json();
-  if (!j || j.ok === false) throw new Error((j && j.erro) || 'resposta_invalida');
+  const txt = await res.text();
+  if (!txt.trim()) throw new Error('resposta_vazia');        // n8n terminou sem chegar no "Responder" (algum nó falhou)
+  let j; try { j = JSON.parse(txt); } catch { throw new Error('resposta_invalida'); }
+  if (!j || j.ok === false) { const e = new Error((j && j.erro) || 'resposta_invalida'); e.detalhe = j && j.detalhe; throw e; }
   return j;
 }
 async function carregar(manual){
@@ -995,8 +997,12 @@ function mostrarResultadoSI(r, nome){
       res.innerHTML = `<div class="alert-box ab-green"><b>Pronto:</b> ${baixas.length} parcela${baixas.length > 1 ? 's' : ''} baixada${baixas.length > 1 ? 's' : ''} pelo SI · ${saem} cliente${saem === 1 ? '' : 's'} saiu${saem === 1 ? '' : 'ram'} da fila · ${n} cliente${n === 1 ? '' : 's'} atualizado${n === 1 ? '' : 's'}. As outras operadoras veem ao atualizar a página; a planilha é acertada no próximo sync.</div>`;
       toast('Baixas do SI gravadas.');
     } catch (err) {
-      er.textContent = err.message === 'acao_invalida' || /HTTP 5/.test(err.message)
-        ? 'O n8n ainda não está pronto para receber as baixas do SI (falta a aba Baixas_SI ou a nova versão do workflow 03). Nada foi alterado; avise o Felipe.'
+      er.textContent = err.message === 'acao_invalida'
+        ? 'O n8n ainda não tem a nova versão do workflow 03. Nada foi gravado; avise o Felipe.'
+        : err.message === 'falha_ao_gravar_baixas'
+        ? 'O n8n não conseguiu gravar na aba Baixas_SI (' + (err.detalhe || 'sem detalhe') + '). Nada foi alterado; avise o Felipe.'
+        : err.message === 'resposta_vazia' || /HTTP 5/.test(err.message)
+        ? 'O n8n não confirmou a gravação: o nó "Gravar Baixas_SI" falhou (aba Baixas_SI inexistente, cabeçalho diferente ou credencial não escolhida no nó). Veja a execução no n8n. Clique em Atualizar dados antes de tentar de novo.'
         : 'Não foi possível gravar (' + err.message + '). Nada foi alterado; tente de novo.';
       er.hidden = false;
       b.disabled = false; b.textContent = `Dar baixa em ${r.pagos.length} parcela${r.pagos.length > 1 ? 's' : ''}`;

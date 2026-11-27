@@ -211,6 +211,25 @@ td.marco{white-space:normal;min-width:200px;max-width:280px}
 .res-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-component-sm);margin-top:var(--space-component-lg)}
 .mini td.wrap-txt{white-space:normal;min-width:160px}
 
+/* contatos do cliente */
+.ct-list{display:grid;gap:var(--space-component-sm);margin:0;padding:0;list-style:none}
+.ct{display:grid;gap:var(--space-component-xs);padding:var(--space-component-sm) var(--space-component-md);border:1px solid var(--color-border-default);border-radius:var(--shape-interactive-md);background:var(--color-surface-base)}
+.ct.top{border-color:var(--color-border-accent);background:var(--color-action-surface)}
+.ct-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-component-xs) var(--space-component-sm)}
+.ct-h .nm{font-weight:var(--font-weight-semibold)}
+.ct-h .spacer{flex:1}
+.ct-m{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-component-xs) var(--space-component-md);font-size:var(--type-body-sm-size)}
+.ct-m .meio{display:inline-flex;align-items:center;gap:var(--space-component-xs);min-width:0;overflow-wrap:anywhere}
+.ct-m a,.lnk{padding:0;border:0;background:none;color:var(--color-content-accent);font-size:var(--type-body-xs-size);font-weight:var(--font-weight-medium);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.ct-obs{font-size:var(--type-body-xs-size);color:var(--color-content-secondary)}
+.ct-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-component-md);margin-top:var(--space-component-md);padding:var(--space-component-md);border:1px dashed var(--color-border-strong);border-radius:var(--shape-interactive-md);background:var(--color-surface-subtle)}
+.ct-form .full{grid-column:1/-1}
+.ct-form .acts{display:flex;justify-content:flex-end;gap:var(--space-component-sm)}
+.ct-sel-info{display:flex;flex-wrap:wrap;gap:var(--space-component-xs) var(--space-component-md);margin-top:var(--space-component-xs)}
+.pick-opt .via{color:var(--color-content-accent)}
+.ct-sel-info:empty{display:none}
+.form .ct-form{margin-top:0}
+
 footer{display:grid;gap:var(--space-component-xs);padding-block:var(--space-component-lg) 0}
 footer p{margin:0}
 
@@ -221,7 +240,7 @@ footer p{margin:0}
   .filters .spacer{display:none}
 }
 @media (max-width:600px){
-  .form{grid-template-columns:minmax(0,1fr)}
+  .form,.ct-form{grid-template-columns:minmax(0,1fr)}
   .dr-head{padding-inline:var(--space-component-lg)}
   .dr-body{padding:var(--space-component-lg)}
   .dr-sec{padding:var(--space-component-lg)}
@@ -278,7 +297,7 @@ footer p{margin:0}
 <div class="bar">
   <div class="wrap">
     <div class="filters">
-      <input class="ctl search" data-size="sm" id="fBusca" type="search" placeholder="Buscar cliente, CNPJ ou código" aria-label="Buscar">
+      <input class="ctl search" data-size="sm" id="fBusca" type="search" placeholder="Buscar cliente, CNPJ, código ou contato (nome, e-mail, telefone)" aria-label="Buscar">
       <select class="ctl" data-size="sm" id="fResp" aria-label="Responsável"></select>
       <select class="ctl" data-size="sm" id="fFaixa" aria-label="Faixa de atraso"><option value="">Todas as faixas</option></select>
       <span class="spacer"></span>
@@ -353,6 +372,15 @@ function isoDe(v){
   const s = String(v ?? '').trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1]+'-'+m[2]+'-'+m[3];
   m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0') : '';
 }
+// telefone para exibir: +55 11 98765-4321 | 1133334444 -> (11) 98765-4321 | (11) 3333-4444
+function fmtFone(v){
+  let d = soDigitos(v); if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
+  if (d.length === 11) return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`;
+  return String(v ?? '').trim();
+}
+// link do WhatsApp só para celular brasileiro (DDD + 9 dígitos começando com 9)
+const waLink = v => { let d = soDigitos(v); if (d.length >= 12 && d.startsWith('55')) d = d.slice(2); return d.length === 11 && d[2] === '9' ? 'https://wa.me/55' + d : ''; };
 function toast(msg, bad){ const t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 3200); }
 
 /* ================= STATUS ================= */
@@ -432,7 +460,123 @@ function normalizar(){
   DATA.config = DATA.config || {};
   ['responsavel','canal','motivo','status','forma_acordo'].forEach(k => DATA.config[k] = DATA.config[k] || []);
   DATA.config.params = DATA.config.params || {};
+  DATA.contatos = (DATA.contatos || []).map(c => ({ ...c, contato_id: String(c.contato_id ?? ''), codigo: String(c.codigo ?? ''), telefone: String(c.telefone ?? ''), telefone2: String(c.telefone2 ?? '') })).filter(c => c.contato_id && c.codigo);
+  indexarContatos();
   aplicarBaixas();
+}
+
+/* ================= CONTATOS =================
+   Vêm do Sense (sync 01, aba Contatos) ou são cadastrados aqui pela cobrança.
+   Cada registro de contato guarda com quem a operadora falou (contato_id/contato_nome). */
+let CT_POR_COD = new Map();
+function indexarContatos(){
+  CT_POR_COD = new Map();
+  const usos = new Map();   // contato_id -> { ok: falou com sucesso, n: tentativas, ult }
+  (DATA.interacoes || []).forEach(i => { if (!i.contato_id) return; const u = usos.get(i.contato_id) || { ok:0, n:0, ult:'' }; u.n++; if (i.sucesso === 'Sim') u.ok++; if (String(i.data_hora) > u.ult) u.ult = String(i.data_hora); usos.set(i.contato_id, u); });
+  DATA.contatos.forEach(c => {
+    if (c.ativo === 'Não') return;
+    const u = usos.get(c.contato_id) || { ok:0, n:0, ult:'' };
+    const ct = { ...c, _ok:u.ok, _n:u.n, _ult:u.ult, _txt: semAcento([c.nome, c.cargo, c.email].join(' ')), _dig: [c.telefone, c.telefone2].map(soDigitos).filter(Boolean).join(' ') };
+    if (!CT_POR_COD.has(c.codigo)) CT_POR_COD.set(c.codigo, []);
+    CT_POR_COD.get(c.codigo).push(ct);
+  });
+  // ordem: quem já atendeu (mais vezes, mais recente), depois principal do Sense, depois cadastrados pela cobrança, depois nome
+  CT_POR_COD.forEach(l => l.sort((a,b) => b._ok - a._ok || b._ult.localeCompare(a._ult) || (b.principal === 'Sim') - (a.principal === 'Sim') || (b.origem === 'Cobrança') - (a.origem === 'Cobrança') || String(a.nome).localeCompare(String(b.nome))));
+}
+const contatosDe = cod => CT_POR_COD.get(cod) || [];
+// contato que bate com a busca (nome/cargo/e-mail sem acento, ou parte do telefone com 4+ dígitos)
+function contatoQueCasa(cod, q){
+  const nq = semAcento(q), dq = soDigitos(q), soNum = dq.length >= 4 && dq.length === q.replace(/[\s().+\-\/]/g, '').length;
+  const palavras = nq.split(/\s+/).filter(Boolean);
+  return contatosDe(cod).find(c => soNum ? c._dig.includes(dq) : nq.length >= 2 && palavras.every(p => c._txt.includes(p)));
+}
+// meio usado no contato: e-mail se o canal for e-mail, senão telefone
+const meioDe = (c, canal) => !c ? '' : /mail/i.test(canal || '') ? (c.email || c.telefone || c.telefone2) : (c.telefone || c.telefone2 || c.email);
+const ctResumo = c => [c.nome, c.cargo, c.telefone ? fmtFone(c.telefone) : c.email].filter(Boolean).join(' · ');
+
+function ctCamposHTML(px){
+  return `<div class="field"><label class="arrow-label" for="${px}Nome">Nome da pessoa</label><input class="ctl" id="${px}Nome" maxlength="120" placeholder="Ex.: Juliana Souza"></div>
+    <div class="field"><label class="arrow-label" for="${px}Cargo">Cargo / setor <span class="muted">(opcional)</span></label><input class="ctl" id="${px}Cargo" maxlength="80" placeholder="Ex.: Financeiro"></div>
+    <div class="field"><label class="arrow-label" for="${px}Tel">Telefone / WhatsApp</label><input class="ctl" id="${px}Tel" type="tel" maxlength="40" placeholder="(11) 98765-4321"></div>
+    <div class="field"><label class="arrow-label" for="${px}Email">E-mail</label><input class="ctl" id="${px}Email" type="email" maxlength="160" placeholder="financeiro@cliente.com.br"></div>`;
+}
+function lerContato(px){
+  return { nome: $(px+'Nome').value.trim(), cargo: $(px+'Cargo').value.trim(), telefone: $(px+'Tel').value.trim(), email: $(px+'Email').value.trim().toLowerCase() };
+}
+function validarContato(c){
+  if (!c.nome) return 'Informe o nome da pessoa.';
+  if (!c.email && soDigitos(c.telefone).length < 8) return 'Informe um telefone (com DDD) ou um e-mail.';
+  if (c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)) return 'O e-mail não parece válido.';
+  return '';
+}
+// grava na aba Contatos e já deixa disponível na tela
+async function salvarContatoApi(f, c){
+  const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'salvar_contato', codigo:f.codigo, ...c, criado_por:USER } });
+  const novo = { ...r.contato, contato_id:String(r.contato.contato_id), codigo:String(r.contato.codigo), telefone:String(r.contato.telefone ?? ''), telefone2:String(r.contato.telefone2 ?? '') };
+  DATA.contatos = DATA.contatos.filter(x => x.contato_id !== novo.contato_id).concat(novo);
+  indexarContatos();
+  return novo;
+}
+const msgErroContato = err => ({ contato_sem_nome:'Informe o nome da pessoa.', contato_sem_telefone_ou_email:'Informe um telefone (com DDD) ou um e-mail.', email_invalido:'O e-mail não parece válido.',
+  acao_invalida:'O n8n ainda não tem o cadastro de contatos (workflow 03 desatualizado). Avise o Felipe.',
+  falha_ao_gravar_contato:'O n8n não conseguiu gravar na aba Contatos (' + (err.detalhe || 'sem detalhe') + '). Avise o Felipe.' })[err.message]
+  || (err.message === 'resposta_vazia' || /HTTP 5/.test(err.message) ? 'O n8n não confirmou a gravação do contato (aba Contatos ou workflow 03 desatualizado). Avise o Felipe.' : 'Não foi possível salvar o contato (' + err.message + ').');
+
+function contatosHTML(f){
+  const cts = contatosDe(f.codigo);
+  const item = (c, i) => {
+    const wa = waLink(c.telefone) || waLink(c.telefone2);
+    const fone = t => t ? `<span class="meio"><span class="num">${esc(fmtFone(t))}</span><button class="lnk" type="button" data-copy="${esc(soDigitos(t))}" data-copy-what="Telefone">copiar</button></span>` : '';
+    return `<li class="ct ${i === 0 && c._ok ? 'top' : ''}">
+      <div class="ct-h"><span class="nm">${esc(c.nome)}</span>${c.cargo ? `<span class="sm">${esc(c.cargo)}</span>` : ''}
+        ${c._ok ? badge(`atendeu ${c._ok}x`, 'success') : c._n ? badge(`${c._n} tentativa${c._n > 1 ? 's' : ''} sem sucesso`, 'neutral') : ''}
+        ${c.principal === 'Sim' ? badge('principal', 'accent') : ''}
+        <span class="spacer"></span>${badge(c.origem === 'Sense' ? 'Sense' : 'cadastrado pela cobrança', 'neutral')}</div>
+      <div class="ct-m">${fone(c.telefone)}${fone(c.telefone2)}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+        ${c.email ? `<span class="meio"><a href="mailto:${esc(c.email)}">${esc(c.email)}</a><button class="lnk" type="button" data-copy="${esc(c.email)}" data-copy-what="E-mail">copiar</button></span>` : ''}
+        ${c.origem === 'Cobrança' ? `<button class="lnk" type="button" data-ct-rem="${esc(c.contato_id)}">remover</button>` : ''}</div>
+      ${c.observacao ? `<div class="ct-obs">${esc(c.observacao)}</div>` : ''}
+      ${c._ult ? `<div class="sm">Último registro com essa pessoa: ${fmtDT(c._ult)}</div>` : ''}
+    </li>`;
+  };
+  return `<h3>Contatos ${badge(cts.length)} <button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" type="button" id="ctAdd"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar contato</button></h3>
+    ${cts.length ? `<ul class="ct-list">${cts.map(item).join('')}</ul>` : `<div class="empty compact">Nenhum contato no Sense nem cadastrado pela cobrança. Use "Adicionar contato" quando descobrir com quem falar.</div>`}
+    <form class="ct-form" id="ctForm" autocomplete="off" hidden>
+      ${ctCamposHTML('ctN')}
+      <div class="err full" id="ctErr" role="alert" hidden></div>
+      <div class="full acts"><button class="arrow-btn" data-variant="ghost" data-tone="neutral" data-size="sm" type="button" id="ctCancel">Cancelar</button><button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="sm" type="submit" id="ctSalvar">Salvar contato</button></div>
+    </form>`;
+}
+function ligarContatos(f){
+  const box = $('ctBox'); if (!box) return;
+  $('ctAdd').onclick = () => { $('ctForm').hidden = false; $('ctAdd').hidden = true; $('ctNNome').focus(); };
+  $('ctCancel').onclick = () => { $('ctForm').hidden = true; $('ctAdd').hidden = false; $('ctErr').hidden = true; };
+  $('ctForm').onsubmit = async e => {
+    e.preventDefault();
+    const c = lerContato('ctN'), er = $('ctErr'), msg = validarContato(c); er.hidden = true;
+    if (msg) { er.textContent = msg; er.hidden = false; return; }
+    const b = $('ctSalvar'); b.disabled = true; b.textContent = 'Salvando…';
+    try { await salvarContatoApi(f, c); toast('Contato salvo: ' + c.nome + '.'); atualizarContatos(f); }
+    catch (err) { er.textContent = msgErroContato(err); er.hidden = false; b.disabled = false; b.textContent = 'Salvar contato'; }
+  };
+  box.querySelectorAll('[data-ct-rem]').forEach(b => b.onclick = async () => {
+    const c = DATA.contatos.find(x => x.contato_id === b.dataset.ctRem); if (!c) return;
+    if (!confirm(`Remover o contato ${c.nome}? Os registros antigos com essa pessoa continuam no histórico.`)) return;
+    try { await salvarContatoApi(f, { ...c, ativo:'Não' }); toast('Contato removido.'); atualizarContatos(f); }
+    catch (err) { toast(msgErroContato(err), true); }
+  });
+  ligarCopiar(box);
+}
+// redesenha a lista e o seletor "Com quem falou" sem perder o que já foi digitado no registro
+function atualizarContatos(f){
+  const box = $('ctBox'); if (box) { box.innerHTML = contatosHTML(f); ligarContatos(f); }
+  const sel = $('fCt'); if (sel) { const cur = sel.value; sel.innerHTML = ctOpcoes(f, cur); sel.dispatchEvent(new Event('change')); }
+}
+function ligarCopiar(raiz){
+  raiz.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    const o = b.dataset.copyWhat || 'CNPJ';
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast(o + ' copiado.'); } catch { toast('Não deu para copiar; selecione o ' + o.toLowerCase() + ' manualmente.', true); }
+  });
 }
 
 // com quantos dias de atraso o cliente quitou (coluna dias_atraso_pagamento; se vazia, calcula pelas parcelas pagas)
@@ -490,11 +634,18 @@ function montarFiltros(){
   const fx = ['1–5','6–10','11–15','16–20','21–25','26–30','31–45','46–60','60+'];
   $('fFaixa').innerHTML = `<option value="">Todas as faixas</option>` + fx.map(x => `<option value="${x}" ${x===UI.faixa?'selected':''}>${x} dias</option>`).join('');
 }
+// busca da barra: nome do cliente (sem acento), código, CNPJ (com ou sem pontuação) ou contato (nome, e-mail, telefone)
+function casaBusca(f, q){
+  const nq = semAcento(q), dq = soDigitos(q);
+  if (semAcento(f.cliente + ' ' + f.cnpj + ' ' + f.codigo).includes(nq)) return true;
+  if (dq.length >= 3 && dq.length === q.replace(/[\s.\-\/]/g, '').length && soDigitos(f.cnpj).includes(dq)) return true;
+  return !!contatoQueCasa(f.codigo, q);
+}
 function base(){
   return DATA.fila.filter(f =>
     (!UI.resp || f.responsavel === UI.resp) &&
     (!UI.faixa || f.faixa === UI.faixa) &&
-    (!UI.busca || (f.cliente + ' ' + f.cnpj + ' ' + f.codigo).toLowerCase().includes(UI.busca.toLowerCase()))
+    (!UI.busca || casaBusca(f, UI.busca))
   ).map(f => ({ ...f, _st: statusOf(f) }));
 }
 
@@ -640,6 +791,8 @@ function abrir(cod, keepForm){
         ${f.observacao ? `<div class="alert-box ab-gulf obs"><b>Obs.:</b> ${esc(f.observacao)}</div>` : ''}
       </div>
 
+      <div class="dr-sec" id="ctBox">${contatosHTML(f)}</div>
+
       <div class="dr-sec">
         <h3>Parcelas em aberto ${badge(tit.length)}</h3>
         ${tit.length ? `<div class="mini-wrap"><table class="mini"><thead><tr><th>Vencimento</th><th class="r">Dias</th><th class="r">Valor</th><th class="r">Multa R$1/dia</th><th class="r">Multa %</th><th class="r">Total</th></tr></thead><tbody>
@@ -658,6 +811,7 @@ function abrir(cod, keepForm){
         <h3>Histórico ${badge(hist.length)}</h3>
         ${hist.length ? `<div class="timeline">${hist.map(i => `<div class="tl ${i.sucesso==='Sim'?'ok':'no'}">
             <div class="h">${fmtDT(i.data_hora)} · ${esc(i.responsavel)} · ${esc(i.canal)} · ${esc(i.iniciado_por)}${i.sucesso ? ' · ' + (i.sucesso==='Sim'?'falou com o cliente':'sem sucesso') : ''}</div>
+            ${i.contato_nome ? `<div class="sm">${i.sucesso === 'Não' ? 'Tentou' : 'Falou com'} <b>${esc(i.contato_nome)}</b>${i.contato_meio ? ' · ' + esc(/@/.test(i.contato_meio) ? i.contato_meio : fmtFone(i.contato_meio)) : ''}</div>` : ''}
             <div class="b">${tag(i.status_definido || '—')}${i.motivo_atraso ? badge(i.motivo_atraso) : ''}${i.promessa_data ? badge(`Promessa ${fmtD(i.promessa_data)} · ${brl(i.promessa_valor)}${i.forma_acordo ? ' · ' + i.forma_acordo : ''}`, 'success') : ''}${i.retorno_em ? badge(`Retorno ${fmtDT(i.retorno_em)}`, 'premium') : ''}</div>
             ${i.resumo ? `<div class="txt">${esc(i.resumo)}</div>` : ''}
           </div>`).join('')}</div>` : `<div class="empty compact">Nenhum contato registrado.</div>`}
@@ -665,14 +819,25 @@ function abrir(cod, keepForm){
     </div>`;
   mostrarDrawer('Detalhes do cliente');
   document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.cod === cod));
-  ligarFicha(f); ligarForm(f);
+  ligarFicha(f); ligarContatos(f); ligarForm(f);
 }
 function fechar(){ $('drawer').hidden = true; $('scrim').hidden = true; UI.open = null; UI.modo = null; document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel')); }
 
 // formulário de contato (usado na ficha do cliente e no "Registrar contato" do topo)
+// opções do "Com quem falou": contatos do cliente (quem já atendeu primeiro) + cadastrar outra pessoa
+function ctOpcoes(f, cur){
+  const cts = contatosDe(f.codigo);
+  if (cur === undefined) { const ult = DATA.interacoes.filter(i => i.codigo === f.codigo && i.contato_id && i.sucesso === 'Sim').sort((a,b) => String(b.data_hora).localeCompare(String(a.data_hora)))[0];
+    cur = ult && cts.some(c => c.contato_id === ult.contato_id) ? ult.contato_id : ''; }
+  return `<option value="">Não informado</option>` + cts.map(c => `<option value="${esc(c.contato_id)}" ${c.contato_id === cur ? 'selected' : ''}>${esc(ctResumo(c))}${c._ok ? ` (atendeu ${c._ok}x)` : ''}</option>`).join('')
+    + `<option value="__novo" ${cur === '__novo' ? 'selected' : ''}>+ Outra pessoa (cadastrar contato novo)</option>`;
+}
 function formHTML(f){
   const opt = (arr, cur) => arr.map(x => `<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
   return `<form class="form" id="frm" autocomplete="off">
+          <div class="field full"><label class="arrow-label" for="fCt">Com quem falou (ou tentou falar)</label><select class="ctl" id="fCt">${ctOpcoes(f)}</select>
+            <div class="ct-sel-info sm" id="fCtInfo"></div></div>
+          <div class="ct-form full" id="fCtNovo" hidden>${ctCamposHTML('fCtN')}<p class="sm full note">O contato fica salvo na planilha e aparece na próxima vez, para todas.</p></div>
           <div class="field"><label class="arrow-label" for="fCanal">Canal</label><select class="ctl" id="fCanal">${opt(DATA.config.canal, 'WhatsApp')}</select></div>
           <div class="field"><span class="arrow-label" id="lblIni">Quem iniciou</span><div class="seg" role="radiogroup" aria-labelledby="lblIni">
             <label><input type="radio" name="fIni" value="Cobrança" checked><span>Cobrança</span></label>
@@ -696,7 +861,7 @@ function formHTML(f){
 }
 
 function ligarFicha(f){
-  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('CNPJ copiado.'); } catch { toast('Não deu para copiar; selecione o CNPJ manualmente.', true); } });
+  ligarCopiar($('drawer').querySelector('.dr-head'));
   $('drResp').onchange = async e => {
     try { const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'atribuir', codigo:f.codigo, responsavel:e.target.value } });
       aplicarFila(r.fila); toast('Responsável alterado para ' + e.target.value + '.'); renderTudo(); }
@@ -708,9 +873,19 @@ function ligarForm(f){
   const sync = () => { const st = $('fSt').value; document.querySelectorAll('#frm [data-when]').forEach(el => el.hidden = el.dataset.when !== st); };
   $('fSt').onchange = sync; sync();
   $('fSuc').onchange = () => { $('fSucTxt').textContent = $('fSuc').checked ? 'Sim' : 'Não'; };
+  const ctInfo = () => {
+    const v = $('fCt').value, c = contatosDe(f.codigo).find(x => x.contato_id === v);
+    $('fCtNovo').hidden = v !== '__novo';
+    const wa = c && (waLink(c.telefone) || waLink(c.telefone2));
+    $('fCtInfo').innerHTML = !c ? '' : [c.telefone && `<span class="num">${esc(fmtFone(c.telefone))}</span>`, c.telefone2 && `<span class="num">${esc(fmtFone(c.telefone2))}</span>`, wa && `<a class="lnk" href="${wa}" target="_blank" rel="noopener">abrir WhatsApp</a>`, c.email && `<span>${esc(c.email)}</span>`].filter(Boolean).join('');
+  };
+  $('fCt').onchange = () => { ctInfo(); if ($('fCt').value === '__novo') $('fCtNNome').focus(); };
+  ctInfo();
   $('frm').onsubmit = async e => {
     e.preventDefault();
     const st = $('fSt').value, er = $('frmErr'); er.hidden = true;
+    let ctSel = $('fCt').value, novoCt = null;
+    if (ctSel === '__novo') { novoCt = lerContato('fCtN'); const m = validarContato(novoCt); if (m) { er.textContent = 'Contato novo: ' + m; er.hidden = false; return; } }
     const body = {
       acao:'registrar', codigo:f.codigo, responsavel:USER || f.responsavel, canal:$('fCanal').value, iniciado_por:(document.querySelector('#frm input[name="fIni"]:checked') || {}).value || 'Cobrança', sucesso:$('fSuc').checked ? 'Sim' : 'Não',
       motivo_atraso:$('fMot').value, status:st, resumo:$('fRes').value.trim(),
@@ -728,12 +903,20 @@ function ligarForm(f){
     if (!body.resumo && body.canal !== 'Anotação interna') { er.textContent = 'Escreva um resumo curto do contato.'; er.hidden = false; return; }
     const b = $('btnSalvar'); b.disabled = true; b.textContent = 'Salvando…';
     try {
+      if (novoCt) {   // 1º grava o contato novo; se o registro falhar depois, o contato já fica selecionado para tentar de novo
+        try { const c = await salvarContatoApi(f, novoCt); atualizarContatos(f); $('fCt').value = c.contato_id; $('fCt').dispatchEvent(new Event('change')); ctSel = c.contato_id; }
+        catch (err) { er.textContent = msgErroContato(err); er.hidden = false; b.disabled = false; b.textContent = 'Salvar registro'; return; }
+      }
+      const ct = contatosDe(f.codigo).find(x => x.contato_id === ctSel);
+      Object.assign(body, { contato_id: ct ? ct.contato_id : '', contato_nome: ct ? ct.nome : '', contato_meio: meioDe(ct, body.canal) });
       const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body });
-      aplicarFila(r.fila); if (r.interacao) DATA.interacoes.push({ ...r.interacao, codigo:String(r.interacao.codigo) });
+      aplicarFila(r.fila); if (r.interacao) { DATA.interacoes.push({ ...r.interacao, codigo:String(r.interacao.codigo) }); indexarContatos(); }
       toast('Registro salvo · ' + statusOf(DATA.fila.find(x => x.codigo === f.codigo)));
       renderTudo(); abrir(f.codigo);
     } catch (err) {
-      er.textContent = 'Não foi possível salvar (' + err.message + '). Seus dados continuam no formulário; tente de novo.'; er.hidden = false;
+      er.textContent = err.message === 'falha_ao_gravar_interacao'
+        ? 'O n8n não conseguiu gravar na aba Interacoes (' + (err.detalhe || 'sem detalhe') + '). Avise o Felipe; seus dados continuam no formulário.'
+        : 'Não foi possível salvar (' + err.message + '). Seus dados continuam no formulário; tente de novo.'; er.hidden = false;
       b.disabled = false; b.textContent = 'Salvar registro';
     }
   };
@@ -741,11 +924,12 @@ function ligarForm(f){
 function aplicarFila(row){ if (!row) return; row = { ...row, codigo:String(row.codigo) }; const i = DATA.fila.findIndex(f => f.codigo === row.codigo); if (i >= 0) DATA.fila[i] = { ...DATA.fila[i], ...row }; }
 
 /* ================= REGISTRAR CONTATO (botão do topo) ================= */
-// busca por nome (sem acento, qualquer ordem de palavras), código ou CNPJ (com ou sem pontuação)
+// busca por nome (sem acento, qualquer ordem de palavras), código, CNPJ (com ou sem pontuação)
+// ou por um contato do cliente (nome, cargo, e-mail ou parte do telefone) -> volta com _via = contato achado
 function buscarClientes(q){
   const nq = semAcento(q), dq = soDigitos(q);
   if (!nq) return [];
-  const numerica = dq.length > 0 && dq.length === q.replace(/[\s.\-\/]/g, '').length;
+  const numerica = dq.length > 0 && dq.length === q.replace(/[\s.\-\/()+]/g, '').length;
   const palavras = nq.split(/\s+/).filter(Boolean);
   const res = [];
   for (const f of DATA.fila){
@@ -760,10 +944,12 @@ function buscarClientes(q){
       if (cod === nq) score = 0;
       else if (palavras.every(p => nm.includes(p) || cod.includes(p))) score = nm.startsWith(nq) ? 1 : 3;
     }
-    if (score >= 0) res.push({ f, score });
+    let via = null;
+    if (score < 0 && (via = contatoQueCasa(f.codigo, q))) score = numerica ? 2 : 4;
+    if (score >= 0) res.push({ f, score, via });
   }
   const ativo = f => f.situacao === 'Na fila' || f.situacao === 'Aguardando' ? 0 : 1;
-  return res.sort((a,b) => a.score - b.score || ativo(a.f) - ativo(b.f) || String(a.f.cliente).localeCompare(String(b.f.cliente))).slice(0, 8).map(x => x.f);
+  return res.sort((a,b) => a.score - b.score || ativo(a.f) - ativo(b.f) || String(a.f.cliente).localeCompare(String(b.f.cliente))).slice(0, 8).map(x => x.via ? { ...x.f, _via: x.via } : x.f);
 }
 
 function abrirNovo(cod){
@@ -771,13 +957,13 @@ function abrirNovo(cod){
   document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel'));
   $('drawer').innerHTML = `
     <div class="dr-head">
-      <div class="ttl"><h2>Registrar contato</h2><div class="dr-meta"><span>Escolha o cliente pelo nome, código ou CNPJ</span></div></div>
+      <div class="ttl"><h2>Registrar contato</h2><div class="dr-meta"><span>Escolha o cliente pelo nome, código, CNPJ ou por um contato (nome, e-mail, telefone)</span></div></div>
       ${btnFechar()}
     </div>
     <div class="dr-body">
       <div class="dr-sec" id="pkBox">
         <div class="field"><label class="arrow-label" for="pkQ">Cliente</label>
-          <input class="ctl" id="pkQ" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pkList" placeholder="Ex.: Alfa Licitações, 10137 ou 12.345.678/0001-90" autocomplete="off" spellcheck="false"></div>
+          <input class="ctl" id="pkQ" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pkList" placeholder="Ex.: Alfa Licitações, 10137, 12.345.678/0001-90, Juliana ou (11) 98765-4321" autocomplete="off" spellcheck="false"></div>
         <ul class="pick-list" id="pkList" role="listbox" aria-label="Clientes encontrados" hidden></ul>
         <p class="sm note" id="pkInfo" aria-live="polite">Digite pelo menos 2 letras ou números.</p>
       </div>
@@ -797,20 +983,20 @@ function abrirNovo(cod){
     achados = txt.length >= 2 || (soDigitos(txt).length >= 1 && soDigitos(txt).length === txt.length) ? buscarClientes(txt) : [];
     list.innerHTML = achados.map((f, i) => { const st = statusOf(f); const aberto = f.situacao === 'Na fila' || f.situacao === 'Aguardando';
       return `<li class="pick-opt" role="option" id="pk-${i}" data-i="${i}" aria-selected="false">
-        <span class="t"><span class="nm">${esc(f.cliente)}</span><span class="sm">Cód. ${esc(f.codigo)} · CNPJ ${esc(fmtCNPJ(f.cnpj))}${f.responsavel ? ' · ' + esc(f.responsavel) : ''}</span></span>
+        <span class="t"><span class="nm">${esc(f.cliente)}</span><span class="sm">Cód. ${esc(f.codigo)} · CNPJ ${esc(fmtCNPJ(f.cnpj))}${f.responsavel ? ' · ' + esc(f.responsavel) : ''}</span>${f._via ? `<span class="sm via">Contato: ${esc(ctResumo(f._via))}</span>` : ''}</span>
         <span class="r">${tag(st)}<span class="sm num">${aberto ? `${num(f.dias_atraso_max)}d · ${brl(f.valor_aberto)}` : f.situacao === 'Pago' ? 'pago em ' + fmtD(f.data_pagamento) : ''}</span></span></li>`; }).join('');
     list.hidden = !achados.length; q.setAttribute('aria-expanded', String(achados.length > 0));
-    info.textContent = !txt || txt.length < 2 && !soDigitos(txt) ? 'Digite pelo menos 2 letras ou números.' : achados.length ? (achados.length === 8 ? 'Mostrando os 8 primeiros; refine a busca se não achar.' : '') : 'Nenhum cliente da fila com esse nome, código ou CNPJ. Só dá para registrar contato de quem está na planilha da fila.';
+    info.textContent = !txt || txt.length < 2 && !soDigitos(txt) ? 'Digite pelo menos 2 letras ou números.' : achados.length ? (achados.length === 8 ? 'Mostrando os 8 primeiros; refine a busca se não achar.' : '') : 'Nenhum cliente da fila com esse nome, código, CNPJ ou contato. Só dá para registrar contato de quem está na planilha da fila.';
     marcar(achados.length ? 0 : -1);
   };
   q.oninput = listar;
   q.onkeydown = e => {
     if (e.key === 'ArrowDown' && achados.length) { e.preventDefault(); marcar(Math.min(ativo + 1, achados.length - 1)); }
     else if (e.key === 'ArrowUp' && achados.length) { e.preventDefault(); marcar(Math.max(ativo - 1, 0)); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (achados[ativo]) escolher(achados[ativo].codigo); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (achados[ativo]) escolher(achados[ativo].codigo, achados[ativo]._via); }
   };
-  list.onclick = e => { const li = e.target.closest('[data-i]'); if (li) escolher(achados[+li.dataset.i].codigo); };
-  const escolher = codigo => {
+  list.onclick = e => { const li = e.target.closest('[data-i]'); if (li) escolher(achados[+li.dataset.i].codigo, achados[+li.dataset.i]._via); };
+  const escolher = (codigo, via) => {
     const f0 = DATA.fila.find(x => x.codigo === codigo); if (!f0) return;
     const f = { ...f0, _st: statusOf(f0) }, aberto = f.situacao === 'Na fila' || f.situacao === 'Aguardando';
     $('pkBox').hidden = true;
@@ -832,10 +1018,12 @@ function abrirNovo(cod){
           </div>
         </div>
       </div>
-      <div class="dr-sec"><h3>Registrar contato</h3>${formHTML(f)}</div>`;
+      <div class="dr-sec"><h3>Registrar contato</h3>${formHTML(f)}</div>
+      <div class="dr-sec" id="ctBox">${contatosHTML(f)}</div>`;
     $('pkTroca').onclick = () => { $('pkSel').innerHTML = ''; $('pkBox').hidden = false; q.select(); q.focus(); };
     $('pkFicha').onclick = () => abrir(f.codigo);
-    ligarForm(f);
+    if (via) { $('fCt').value = via.contato_id; }   // achou pelo contato: já vem selecionado
+    ligarContatos(f); ligarForm(f);
     $('fCanal').focus();
   };
   if (cod) escolher(cod); else q.focus();
@@ -1075,7 +1263,8 @@ function demoData(){
   const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return ymd(x); };
   const nomes = ['Alfa Licitações Ltda','Brasil Norte Distribuidora','Camargo & Filhos Engenharia','Delta Med Suprimentos','Estrela Comércio de Papéis','Fonseca Serviços Gerais','Gama Tecnologia Hospitalar','Horizonte Construções','Ipê Alimentos','Jatobá Transportes','Kappa Informática','Lumen Equipamentos','Monte Verde Saneamento','Nova Era Uniformes','Ômega Laboratórios','Pioneira Móveis','Quantum Elétrica','Rio Claro Asfaltos','Solaris Energia','Tropical Limpeza','União Farma','Vale do Sul Gráfica','Wave Consultoria','Xingu Madeiras','Yara Odonto','Zênite Segurança','Aurora Medicamentos','Boa Vista Reciclagem','Cristal Vidros','Dínamo Motores'];
   const resp = ['Lilian','Karen'], cs = ['Ana Paula','Isabel Rocha','Marcos Vinicius','Nilton Barbosa'];
-  const fila = [], titulos = [], inter = [];
+  const fila = [], titulos = [], inter = [], contatos = [];
+  const pessoas = [['Juliana Souza','Financeiro'],['Carlos Mendes','Contas a pagar'],['Patrícia Lima','Administrativo'],['Roberto Alves','Sócio'],['Fernanda Dias','Compras']];
   const marco = d => [marcoAt(d), proxMarco(d)];
   const faixa = faixaDe;
   const cenarios = ['Sem contato','Sem contato','Sem contato','Sem contato','Em negociação','Promessa de pagamento','Promessa quebrada','Retorno hoje','Retorno agendado','Não cobrar – Saving CS','Cancelamento agendado','Aguardando','Pago após','Pago sem'];
@@ -1100,7 +1289,13 @@ function demoData(){
       organico: i % 6 === 3 ? 'Sim' : 'Não', situacao: cen === 'Aguardando' ? 'Aguardando' : cen.startsWith('Pago') ? 'Pago' : 'Na fila',
       data_entrada:add(h,-Math.max(0,dmax-4)), data_pagamento: cen.startsWith('Pago') ? add(h,-1-(i%5)) : '', valor_recuperado: cen.startsWith('Pago') ? val*nTit : '', resultado: cen==='Pago após' ? 'Pago após cobrança' : cen==='Pago sem' ? 'Pago sem cobrança' : '', dias_atraso_pagamento: cen.startsWith('Pago') ? dmax : '',
       atualizado_em:H+'T06:30', responsavel:resp[(i + Math.floor(i/14)) % 2], status:'Sem contato', promessa_data:'', promessa_valor:'', retorno_em:'', nao_cobrar_motivo:'', qtd_contatos:0, ultimo_contato_em:'', ultimo_contato_por:'', observacao: i%7===0 ? 'Falar com o financeiro (Juliana), WhatsApp (11) 90000-0000' : '' };
-    const reg = (dd, st, extra) => { inter.push({ id:'INT-demo-'+inter.length, data_hora:add(h,-dd)+'T'+(9+inter.length%8)+':15', codigo:cod, cliente:nm, responsavel:f.responsavel, canal:['WhatsApp','Telefone (55PBX)','E-mail'][inter.length%3], iniciado_por:'Cobrança', sucesso: extra?.sucesso || 'Sim', motivo_atraso: extra?.motivo || 'Aguardando recebimento de clientes', status_definido:st, resumo: extra?.resumo || 'Contato com o financeiro do cliente.', promessa_data: extra?.pd || '', promessa_valor: extra?.pv || '', forma_acordo: extra?.fa || '', retorno_em: extra?.re || '', dias_atraso_no_registro: Math.max(1,dmax-dd), valor_aberto_no_registro: vA }); f.qtd_contatos++; f.ultimo_contato_em = add(h,-dd)+'T10:15'; f.ultimo_contato_por = f.responsavel; };
+    // contatos fictícios: 1 a 2 do "Sense" por cliente (alguns sem nenhum) + 1 cadastrado pela cobrança em alguns
+    const nCt = i % 5 === 4 ? 0 : 1 + (i % 2);
+    for (let k = 0; k < nCt; k++){ const [pn, pc] = pessoas[(i + k*2) % pessoas.length]; const dom = nm.split(' ')[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      contatos.push({ contato_id:'S'+(7000+i*10+k), codigo:cod, cliente:nm, nome:pn, cargo:pc, email:pn.split(' ')[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')+'@'+dom+'.com.br', telefone: k === 0 ? '+55119'+String(80000000 + i*1371).slice(0,8) : '+551133'+String(400000+i*17).slice(0,6), telefone2:'', origem:'Sense', principal: k === 0 ? 'Sim' : '', ativo:'Sim', observacao: i % 7 === 0 && k === 0 ? 'Prefere WhatsApp, após as 14h' : '', criado_em:'2025-02-10T09:00', criado_por:'Sense', atualizado_em:H+'T06:30' }); }
+    if (i % 6 === 1) contatos.push({ contato_id:'C-demo-'+i, codigo:cod, cliente:nm, nome:'Marcos (tesouraria)', cargo:'Tesouraria', email:'', telefone:'(48) 99123-'+String(4000+i), telefone2:'', origem:'Cobrança', principal:'', ativo:'Sim', observacao:'', criado_em:add(h,-3)+'T10:00', criado_por:'Lilian', atualizado_em:add(h,-3)+'T10:00' });
+    const ctDe = () => contatos.find(c => c.codigo === cod);
+    const reg = (dd, st, extra) => { const ct = ctDe(); inter.push({ id:'INT-demo-'+inter.length, data_hora:add(h,-dd)+'T'+(9+inter.length%8)+':15', codigo:cod, cliente:nm, responsavel:f.responsavel, canal:['WhatsApp','Telefone (55PBX)','E-mail'][inter.length%3], iniciado_por:'Cobrança', sucesso: extra?.sucesso || 'Sim', motivo_atraso: extra?.motivo || 'Aguardando recebimento de clientes', status_definido:st, resumo: extra?.resumo || 'Contato com o financeiro do cliente.', promessa_data: extra?.pd || '', promessa_valor: extra?.pv || '', forma_acordo: extra?.fa || '', retorno_em: extra?.re || '', dias_atraso_no_registro: Math.max(1,dmax-dd), valor_aberto_no_registro: vA, contato_id: ct ? ct.contato_id : '', contato_nome: ct ? ct.nome : '', contato_meio: ct ? ct.telefone : '' }); f.qtd_contatos++; f.ultimo_contato_em = add(h,-dd)+'T10:15'; f.ultimo_contato_por = f.responsavel; };
     if (cen === 'Em negociação'){ reg(2,'Em negociação',{resumo:'Pediu desconto na multa, vou alinhar com o financeiro.'}); f.status='Em negociação'; }
     if (cen === 'Promessa de pagamento'){ const pd = add(h, 1 + i%6); reg(1,'Promessa de pagamento',{pd, pv:+(vA+mT).toFixed(2), fa:'Pix', resumo:'Confirmou pagamento via Pix.'}); Object.assign(f,{status:'Promessa de pagamento',promessa_data:pd,promessa_valor:+(vA+mT).toFixed(2)}); }
     if (cen === 'Promessa quebrada'){ const pd = add(h,-2); reg(5,'Promessa de pagamento',{pd, pv:vA, fa:'Boleto', resumo:'Disse que pagaria até a data.'}); Object.assign(f,{status:'Promessa de pagamento',promessa_data:pd,promessa_valor:vA}); }
@@ -1111,7 +1306,7 @@ function demoData(){
     if (cen === 'Pago após'){ reg(4,'Promessa de pagamento',{pd:add(h,-1), pv:val, fa:'Boleto', resumo:'Prometeu pagar no boleto atualizado.'}); f.status='Promessa de pagamento'; }
     fila.push(f);
   });
-  return { ok:true, hoje:H, gerado_em:H+'T06:30', fila, titulos, interacoes:inter, resumo:[],
+  return { ok:true, hoje:H, gerado_em:H+'T06:30', fila, titulos, interacoes:inter, contatos, resumo:[],
     config:{ responsavel:['Lilian','Karen'], canal:['WhatsApp','Telefone (55PBX)','Hyperflow','E-mail','Anotação interna'],
       motivo:['Sem retorno','Aguardando recebimento de clientes','Problemas financeiros','Cliente não quis informar','Esquecimento','Não recebeu boleto/NF','Problemas com o banco','Contato errado','Processo de cancelamento','Negociação com o CS','Considera cobrança indevida','Insatisfação com o serviço','Outro'],
       status:['Sem contato','Em negociação','Retorno agendado','Promessa de pagamento','Não cobrar – Saving CS','Cancelamento agendado'],
@@ -1125,9 +1320,15 @@ async function demoApi(path, opts){
   const f = DATA.fila.find(x => x.codigo === String(b.codigo));
   if (!f) throw new Error('cliente_nao_encontrado');
   if (b.acao === 'atribuir') { f.responsavel = b.responsavel; return { ok:true, fila:{ ...f } }; }
+  if (b.acao === 'salvar_contato') {
+    if (b.contato_id && !String(b.contato_id).startsWith('C-')) throw new Error('contato_nao_editavel');
+    const now = nowStr();
+    return { ok:true, contato:{ contato_id: b.contato_id || 'C-'+Date.now(), codigo:f.codigo, cliente:f.cliente, nome:b.nome, cargo:b.cargo || '', email:b.email || '', telefone:b.telefone || '', telefone2:'', origem:'Cobrança', principal:'',
+      ativo: b.ativo === 'Não' ? 'Não' : 'Sim', observacao:b.observacao || '', criado_em:b.criado_em || now, criado_por:b.criado_por, atualizado_em:now } };
+  }
   if (b.acao === 'registrar') {
     const now = nowStr();
-    const it = { id:'INT-'+Date.now(), data_hora:now, codigo:f.codigo, cliente:f.cliente, responsavel:b.responsavel, canal:b.canal, iniciado_por:b.iniciado_por, sucesso:b.sucesso, motivo_atraso:b.motivo_atraso, status_definido:b.status, resumo:b.resumo, promessa_data:b.promessa_data, promessa_valor:b.promessa_valor, forma_acordo:b.forma_acordo, retorno_em:b.retorno_em, dias_atraso_no_registro:f.dias_atraso_max, valor_aberto_no_registro:f.valor_aberto };
+    const it = { id:'INT-'+Date.now(), data_hora:now, codigo:f.codigo, cliente:f.cliente, responsavel:b.responsavel, canal:b.canal, iniciado_por:b.iniciado_por, sucesso:b.sucesso, motivo_atraso:b.motivo_atraso, status_definido:b.status, resumo:b.resumo, promessa_data:b.promessa_data, promessa_valor:b.promessa_valor, forma_acordo:b.forma_acordo, retorno_em:b.retorno_em, dias_atraso_no_registro:f.dias_atraso_max, valor_aberto_no_registro:f.valor_aberto, contato_id:b.contato_id, contato_nome:b.contato_nome, contato_meio:b.contato_meio };
     Object.assign(f, { status:b.status, promessa_data:b.promessa_data, promessa_valor:b.promessa_valor, retorno_em:b.retorno_em, nao_cobrar_motivo:b.nao_cobrar_motivo,
       qtd_contatos: num(f.qtd_contatos) + (b.canal === 'Anotação interna' ? 0 : 1), ultimo_contato_em:now, ultimo_contato_por:b.responsavel });
     if (b.observacao !== null) f.observacao = b.observacao;

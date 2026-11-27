@@ -435,6 +435,15 @@ function normalizar(){
   aplicarBaixas();
 }
 
+// com quantos dias de atraso o cliente quitou (coluna dias_atraso_pagamento; se vazia, calcula pelas parcelas pagas)
+function diasPagto(f){
+  if (f.dias_atraso_pagamento !== '' && f.dias_atraso_pagamento !== undefined && f.dias_atraso_pagamento !== null) return num(f.dias_atraso_pagamento);
+  const pagas = DATA.titulos.filter(t => t.codigo === f.codigo && t.pago === 'Sim');
+  const ciclo = pagas.filter(t => String(t.data_pagamento) >= (f.data_entrada || '0000-00-00'));
+  const base = ciclo.length ? ciclo : pagas;
+  return base.length ? Math.max(...base.map(t => num(t.dias_atraso))) : null;
+}
+
 /* ================= BAIXAS DO SI =================
    Parcela que a planilha do SI mostra como paga vira "paga" aqui na hora, para todas as operadoras
    (a lista fica na aba Baixas_SI). O próximo sync do n8n grava o mesmo resultado na planilha. */
@@ -444,7 +453,8 @@ function aplicarBaixas(){
   const afetados = new Set();
   DATA.titulos.forEach(t => {
     const b = bx.get(String(t.titulo_id)); if (!b || t.pago === 'Sim') return;
-    Object.assign(t, { pago:'Sim', data_pagamento: b.data_pagamento || today(), status_sense: 'Baixa SI' + (b.status_si ? ` (${b.status_si})` : ''), _si: true });
+    const pg = b.data_pagamento || today();
+    Object.assign(t, { pago:'Sim', data_pagamento: pg, dias_atraso: Math.max(0, daysBetween(t.vencimento_util || t.vencimento, pg)), status_sense: 'Baixa SI' + (b.status_si ? ` (${b.status_si})` : ''), _si: true });
     afetados.add(t.codigo);
   });
   const p = DATA.config.params;
@@ -456,9 +466,11 @@ function aplicarBaixas(){
       const ent = f.data_entrada || '0000-00-00';
       const ciclo = tits.filter(t => t.pago === 'Sim' && String(t.data_pagamento) >= ent);
       const datas = tits.filter(t => t.pago === 'Sim').map(t => String(t.data_pagamento)).filter(Boolean).sort();
+      const quitadas = ciclo.length ? ciclo : tits.filter(t => t._si);
       Object.assign(f, { situacao:'Pago', qtd_titulos_abertos:0, valor_aberto:0, multa_total:0, total_devido:0, venc_mais_antigo:'', dias_atraso_max:0, faixa:'', marco_atingido:'', proximo_marco:'',
         data_pagamento: datas[datas.length - 1] || today(), valor_recuperado: r2(ciclo.reduce((s,t) => s + num(t.valor), 0)),
-        resultado: !ciclo.length ? 'Pago antes da fila (SI)' : num(f.qtd_contatos) > 0 ? 'Pago após cobrança' : 'Pago sem cobrança' });
+        resultado: !ciclo.length ? 'Pago antes da fila (SI)' : num(f.qtd_contatos) > 0 ? 'Pago após cobrança' : 'Pago sem cobrança',
+        dias_atraso_pagamento: quitadas.length ? Math.max(...quitadas.map(t => num(t.dias_atraso))) : '' });
     } else {
       const mais = abertos.reduce((a,b) => num(b.dias_atraso) > num(a.dias_atraso) ? b : a);
       const d = num(mais.dias_atraso), va = abertos.reduce((s,t) => s + num(t.valor), 0), mt = abertos.reduce((s,t) => s + num(t.multa_dias) + num(t.multa_pct_valor), 0);
@@ -527,7 +539,7 @@ const COLS = [
   { k:'cliente', l:'Cliente', v:f => f.cliente },
   { k:'_st', l:'Situação', v:f => PRIO[f._st] ?? 9 },
   { k:'responsavel', l:'Responsável', v:f => f.responsavel || '' },
-  { k:'dias_atraso_max', l:'Atraso', r:1, v:f => num(f.dias_atraso_max) },
+  { k:'dias_atraso_max', l:'Atraso', r:1, v:f => f.situacao === 'Pago' ? (diasPagto(f) ?? -1) : num(f.dias_atraso_max) },
   { k:'qtd_titulos_abertos', l:'Parc.', r:1, v:f => num(f.qtd_titulos_abertos) },
   { k:'valor_aberto', l:'Em aberto', r:1, v:f => num(f.valor_aberto) },
   { k:'total_devido', l:'Com multa', r:1, v:f => num(f.total_devido) },
@@ -557,7 +569,7 @@ function renderTabela(){
       <td><div class="cli"><span class="stripe" style="--_stripe:${STRIPE[f._st]||'var(--color-border-default)'}"></span><div class="cli-t"><span class="nm" title="${esc(f.cliente)}">${esc(f.cliente)}</span><span class="sm">${esc(f.codigo)} · ${esc(f.cnpj)}${f.organico==='Sim'?' · orgânico':''}</span></div></div></td>
       <td>${tag(f._st)}</td>
       <td>${esc(f.responsavel||'—')}</td>
-      <td class="r"><b>${num(f.dias_atraso_max)}d</b> <span class="sm">${esc(f.faixa||'')}</span></td>
+      <td class="r">${f.situacao === 'Pago' ? (diasPagto(f) === null ? '—' : `<b>${diasPagto(f)}d</b> <span class="sm">ao pagar</span>`) : `<b>${num(f.dias_atraso_max)}d</b> <span class="sm">${esc(f.faixa||'')}</span>`}</td>
       <td class="r">${num(f.qtd_titulos_abertos)}</td>
       <td class="r">${f.situacao==='Pago' ? brl(f.valor_recuperado) : brl(f.valor_aberto)}</td>
       <td class="r">${f.situacao==='Pago' ? '—' : brl(f.total_devido)}</td>
@@ -593,8 +605,9 @@ function abrir(cod, keepForm){
   else if (f.proximo_marco) alerts.push(`<div class="alert-box ab-gulf"><b>Próximo marco:</b> ${esc(f.proximo_marco)}</div>`);
   if (f.organico === 'Sim') alerts.push(`<div class="alert-box ab-green">Costuma pagar sozinho (orgânico): atrasos anteriores sempre pagos em até 5 dias.</div>`);
   if (f.situacao === 'Fora da fila') alerts.push(`<div class="alert-box ab-gulf"><b>Fora da fila:</b> cliente não está mais ativo no Sense (${esc(f.status_cliente_sense || 'inativo')}). Não entra na cobrança do piloto.</div>`);
-  if (f._st === 'Pago antes da fila (SI)') alerts.push(`<div class="alert-box ab-green"><b>Já estava pago no SI</b> em ${fmtD(f.data_pagamento)}. O Sense ainda não tinha dado baixa; não conta como valor recuperado.</div>`);
-  else if (f.situacao === 'Pago') alerts.push(`<div class="alert-box ab-green"><b>${esc(f._st)}</b> em ${fmtD(f.data_pagamento)} · ${brl(f.valor_recuperado)}</div>`);
+  const dp = f.situacao === 'Pago' ? diasPagto(f) : null, dpTxt = dp === null ? '' : dp <= 0 ? ' · pagou em dia' : ` · pagou com <b>${dp} dia${dp === 1 ? '' : 's'}</b> de atraso`;
+  if (f._st === 'Pago antes da fila (SI)') alerts.push(`<div class="alert-box ab-green"><b>Já estava pago no SI</b> em ${fmtD(f.data_pagamento)}${dpTxt}. O Sense ainda não tinha dado baixa; não conta como valor recuperado.</div>`);
+  else if (f.situacao === 'Pago') alerts.push(`<div class="alert-box ab-green"><b>${esc(f._st)}</b> em ${fmtD(f.data_pagamento)}${dpTxt} · ${brl(f.valor_recuperado)}</div>`);
 
   const respOpts = (DATA.config.responsavel.length ? DATA.config.responsavel : [f.responsavel]).map(r => `<option ${r===f.responsavel?'selected':''}>${esc(r)}</option>`).join('');
   const dr = $('drawer');
@@ -613,7 +626,9 @@ function abrir(cod, keepForm){
         <div class="kv">
           <div><div class="k">Em aberto</div><div class="vv num">${brl(f.valor_aberto)}</div></div>
           <div><div class="k">Total com multa</div><div class="vv num danger">${brl(f.total_devido)}</div></div>
-          <div><div class="k">Maior atraso</div><div class="vv num">${num(f.dias_atraso_max)} dias · ${esc(f.faixa||'')}</div></div>
+          ${f.situacao === 'Pago'
+            ? `<div><div class="k">Pagou com</div><div class="vv num">${dp === null ? '—' : dp + ' dias de atraso'}</div></div>`
+            : `<div><div class="k">Maior atraso</div><div class="vv num">${num(f.dias_atraso_max)} dias · ${esc(f.faixa||'')}</div></div>`}
           <div><div class="k">Entrou no ciclo</div><div class="vv">${fmtD(f.data_entrada)}</div></div>
           <div><div class="k">CS</div><div class="vv" title="${esc(f.cs)}">${esc(f.cs||'—')}</div></div>
           <div><div class="k">Vendedor</div><div class="vv" title="${esc(f.vendedor)}">${esc(f.vendedor||'—')}</div></div>
@@ -629,7 +644,7 @@ function abrir(cod, keepForm){
           ${tit.map(t => `<tr><td>${fmtD(t.vencimento)}${t.vencimento_util && t.vencimento_util !== t.vencimento ? ` <span class="sm">(útil ${fmtD(t.vencimento_util)})</span>` : ''}</td><td class="r">${num(t.dias_atraso)}</td><td class="r">${brl(t.valor)}</td><td class="r">${brl(t.multa_dias)}</td><td class="r">${pct(t.multa_pct)} · ${brl(t.multa_pct_valor)}</td><td class="r"><b>${brl(t.total_devido)}</b></td></tr>`).join('')}
           </tbody><tfoot><tr><td>Total</td><td></td><td class="r">${brl(tot('valor'))}</td><td class="r">${brl(tot('multa_dias'))}</td><td class="r">${brl(tot('multa_pct_valor'))}</td><td class="r">${brl(tot('total_devido'))}</td></tr></tfoot></table></div>`
         : `<div class="empty compact">Nenhuma parcela em aberto.</div>`}
-        ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)}${String(t.status_sense).startsWith('Baixa SI') ? ', baixa pelo SI' : ''})`).join(' · ')}</p>` : ''}
+        ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)}, ${num(t.dias_atraso)}d de atraso${String(t.status_sense).startsWith('Baixa SI') ? ', baixa pelo SI' : ''})`).join(' · ')}</p>` : ''}
       </div>
 
       <div class="dr-sec">
@@ -1081,7 +1096,7 @@ function demoData(){
       qtd_titulos_abertos: cen.startsWith('Pago') ? 0 : titulos.filter(t => t.codigo===cod).length, valor_aberto:+vA.toFixed(2), multa_total:+mT.toFixed(2), total_devido:+(vA+mT).toFixed(2),
       venc_mais_antigo:add(h,-dmax), dias_atraso_max: cen.startsWith('Pago') ? 0 : dmax, faixa: cen.startsWith('Pago') ? '' : faixa(dmax), marco_atingido: cen.startsWith('Pago') ? '' : mA, proximo_marco: cen.startsWith('Pago') ? '' : mN,
       organico: i % 6 === 3 ? 'Sim' : 'Não', situacao: cen === 'Aguardando' ? 'Aguardando' : cen.startsWith('Pago') ? 'Pago' : 'Na fila',
-      data_entrada:add(h,-Math.max(0,dmax-4)), data_pagamento: cen.startsWith('Pago') ? add(h,-1-(i%5)) : '', valor_recuperado: cen.startsWith('Pago') ? val*nTit : '', resultado: cen==='Pago após' ? 'Pago após cobrança' : cen==='Pago sem' ? 'Pago sem cobrança' : '',
+      data_entrada:add(h,-Math.max(0,dmax-4)), data_pagamento: cen.startsWith('Pago') ? add(h,-1-(i%5)) : '', valor_recuperado: cen.startsWith('Pago') ? val*nTit : '', resultado: cen==='Pago após' ? 'Pago após cobrança' : cen==='Pago sem' ? 'Pago sem cobrança' : '', dias_atraso_pagamento: cen.startsWith('Pago') ? dmax : '',
       atualizado_em:H+'T06:30', responsavel:resp[(i + Math.floor(i/14)) % 2], status:'Sem contato', promessa_data:'', promessa_valor:'', retorno_em:'', nao_cobrar_motivo:'', qtd_contatos:0, ultimo_contato_em:'', ultimo_contato_por:'', observacao: i%7===0 ? 'Falar com o financeiro (Juliana), WhatsApp (11) 90000-0000' : '' };
     const reg = (dd, st, extra) => { inter.push({ id:'INT-demo-'+inter.length, data_hora:add(h,-dd)+'T'+(9+inter.length%8)+':15', codigo:cod, cliente:nm, responsavel:f.responsavel, canal:['WhatsApp','Telefone (55PBX)','E-mail'][inter.length%3], iniciado_por:'Cobrança', sucesso: extra?.sucesso || 'Sim', motivo_atraso: extra?.motivo || 'Aguardando recebimento de clientes', status_definido:st, resumo: extra?.resumo || 'Contato com o financeiro do cliente.', promessa_data: extra?.pd || '', promessa_valor: extra?.pv || '', forma_acordo: extra?.fa || '', retorno_em: extra?.re || '', dias_atraso_no_registro: Math.max(1,dmax-dd), valor_aberto_no_registro: vA }); f.qtd_contatos++; f.ultimo_contato_em = add(h,-dd)+'T10:15'; f.ultimo_contato_por = f.responsavel; };
     if (cen === 'Em negociação'){ reg(2,'Em negociação',{resumo:'Pediu desconto na multa, vou alinhar com o financeiro.'}); f.status='Em negociação'; }

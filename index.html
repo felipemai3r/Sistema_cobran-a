@@ -228,6 +228,7 @@ td.marco{white-space:normal;min-width:200px;max-width:280px}
 .ct-sel-info{display:flex;flex-wrap:wrap;gap:var(--space-component-xs) var(--space-component-md);margin-top:var(--space-component-xs)}
 .pick-opt .via{color:var(--color-content-accent)}
 .ct-sel-info:empty{display:none}
+.ct-mais{display:flex;justify-content:center;margin-top:var(--space-component-sm)}
 .form .ct-form{margin-top:0}
 
 footer{display:grid;gap:var(--space-component-xs);padding-block:var(--space-component-lg) 0}
@@ -469,21 +470,63 @@ function normalizar(){
    Vêm do Sense (sync 01, aba Contatos) ou são cadastrados aqui pela cobrança.
    Cada registro de contato guarda com quem a operadora falou (contato_id/contato_nome). */
 let CT_POR_COD = new Map();
+const CT_LIMITE = 4;      // contatos visíveis na ficha antes do "Ver mais"
+let CT_ABERTO = null;     // código do cliente com a lista de contatos expandida
+// telefone comparável: só dígitos, sem 55 e sem zero do DDD (5519996749223 = 019996749223 = 19996749223)
+const foneChave = v => { let d = soDigitos(v); if (d.length >= 12 && d.startsWith('55')) d = d.slice(2); return d.replace(/^0+/, ''); };
+// o Sense costuma gravar o nome como "44515 - EMPRESA - Pessoa": tira o código do cliente do começo
+const nomeLimpo = (nome, cod) => { const n = String(nome ?? '').replace(/\s+/g, ' ').trim(); const m = n.match(/^(\d+)\s*[-–]\s*(.+)$/); return m && m[1] === cod ? m[2] : n; };
+/* Agrupa os contatos do cliente para não repetir:
+   1) mesmo nome (sem acento, sem o código) vira um contato só, com todos os telefones e e-mails dele;
+   2) telefone ou e-mail que já aparece num contato acima não aparece de novo;
+   3) contato que fica sem nenhum telefone/e-mail novo some (os registros dele passam para quem tem o número). */
 function indexarContatos(){
   CT_POR_COD = new Map();
   const usos = new Map();   // contato_id -> { ok: falou com sucesso, n: tentativas, ult }
   (DATA.interacoes || []).forEach(i => { if (!i.contato_id) return; const u = usos.get(i.contato_id) || { ok:0, n:0, ult:'' }; u.n++; if (i.sucesso === 'Sim') u.ok++; if (String(i.data_hora) > u.ult) u.ult = String(i.data_hora); usos.set(i.contato_id, u); });
+  const porCod = new Map();
   DATA.contatos.forEach(c => {
     if (c.ativo === 'Não') return;
-    const u = usos.get(c.contato_id) || { ok:0, n:0, ult:'' };
-    const ct = { ...c, _ok:u.ok, _n:u.n, _ult:u.ult, _txt: semAcento([c.nome, c.cargo, c.email].join(' ')), _dig: [c.telefone, c.telefone2].map(soDigitos).filter(Boolean).join(' ') };
-    if (!CT_POR_COD.has(c.codigo)) CT_POR_COD.set(c.codigo, []);
-    CT_POR_COD.get(c.codigo).push(ct);
+    const nome = nomeLimpo(c.nome, c.codigo) || c.email || fmtFone(c.telefone), k = semAcento(nome);
+    if (!porCod.has(c.codigo)) porCod.set(c.codigo, new Map());
+    const g = porCod.get(c.codigo);
+    let x = g.get(k);
+    if (!x) { x = { contato_id:c.contato_id, ids:[], codigo:c.codigo, nome, cargo:'', origem:c.origem, mista:false, principal:'', observacao:'', fones:[], emails:[], nomes:[], _ok:0, _n:0, _ult:'', _melhor:-1 }; g.set(k, x); }
+    x.ids.push(c.contato_id); x.nomes.push(c.nome);
+    if (c.origem !== x.origem) x.mista = true;
+    if (!x.cargo && c.cargo) x.cargo = c.cargo;
+    if (c.principal === 'Sim') x.principal = 'Sim';
+    if (c.observacao && !x.observacao.includes(c.observacao)) x.observacao = [x.observacao, c.observacao].filter(Boolean).join(' · ');
+    [c.telefone, c.telefone2].forEach(t => { if (foneChave(t).length >= 8 && !x.fones.some(o => foneChave(o) === foneChave(t))) x.fones.push(t); });
+    const em = String(c.email || '').trim().toLowerCase(); if (em && !x.emails.includes(em)) x.emails.push(em);
+    const u = usos.get(c.contato_id);
+    if (u) { x._ok += u.ok; x._n += u.n; if (u.ult > x._ult) x._ult = u.ult; if (u.ok * 1e3 + u.n > x._melhor) { x._melhor = u.ok * 1e3 + u.n; x.contato_id = c.contato_id; } }
   });
-  // ordem: quem já atendeu (mais vezes, mais recente), depois principal do Sense, depois cadastrados pela cobrança, depois nome
-  CT_POR_COD.forEach(l => l.sort((a,b) => b._ok - a._ok || b._ult.localeCompare(a._ult) || (b.principal === 'Sim') - (a.principal === 'Sim') || (b.origem === 'Cobrança') - (a.origem === 'Cobrança') || String(a.nome).localeCompare(String(b.nome))));
+  porCod.forEach((g, cod) => {
+    // ordem: quem já atendeu (mais vezes, mais recente), quem tem telefone/e-mail, principal do Sense, cadastrados pela cobrança, nome
+    const meios = x => x.fones.length + x.emails.length > 0;
+    const lista = [...g.values()].sort((a,b) => b._ok - a._ok || b._ult.localeCompare(a._ult) || meios(b) - meios(a) || (b.principal === 'Sim') - (a.principal === 'Sim') || (b.origem === 'Cobrança') - (a.origem === 'Cobrança') || String(a.nome).localeCompare(String(b.nome)));
+    const dono = new Map(), out = [];
+    lista.forEach(x => {
+      const tinha = meios(x);
+      const fones = x.fones.filter(t => !dono.has('t' + foneChave(t))), emails = x.emails.filter(e => !dono.has('e' + e));
+      if (tinha && !fones.length && !emails.length) {   // tudo repetido: junta no contato que já mostra o número
+        const d = dono.get('t' + foneChave(x.fones[0])) || dono.get('e' + x.emails[0]);
+        d.ids.push(...x.ids); d.nomes.push(...x.nomes); d._ok += x._ok; d._n += x._n; if (x._ult > d._ult) d._ult = x._ult; d.mista = d.mista || d.origem !== x.origem || x.mista;
+        return;
+      }
+      x.fones = fones; x.emails = emails;
+      fones.forEach(t => dono.set('t' + foneChave(t), x)); emails.forEach(e => dono.set('e' + e, x));
+      out.push(x);
+    });
+    out.forEach(x => Object.assign(x, { telefone:x.fones[0] || '', telefone2:x.fones[1] || '', email:x.emails[0] || '',
+      _txt: semAcento([x.nome, x.cargo, ...x.emails, ...x.nomes].join(' ')), _dig: x.fones.map(soDigitos).join(' ') }));
+    CT_POR_COD.set(cod, out);
+  });
 }
 const contatosDe = cod => CT_POR_COD.get(cod) || [];
+// contato (já agrupado) que contém esse contato_id
+const grupoDe = (cod, id) => id ? contatosDe(cod).find(c => c.ids.includes(id)) : undefined;
 // contato que bate com a busca (nome/cargo/e-mail sem acento, ou parte do telefone com 4+ dígitos)
 function contatoQueCasa(cod, q){
   const nq = semAcento(q), dq = soDigitos(q), soNum = dq.length >= 4 && dq.length === q.replace(/[\s().+\-\/]/g, '').length;
@@ -524,23 +567,23 @@ const msgErroContato = err => ({ contato_sem_nome:'Informe o nome da pessoa.', c
 
 function contatosHTML(f){
   const cts = contatosDe(f.codigo);
+  const todos = CT_ABERTO === f.codigo, vis = todos ? cts : cts.slice(0, CT_LIMITE), resto = cts.length - CT_LIMITE;
   const item = (c, i) => {
-    const wa = waLink(c.telefone) || waLink(c.telefone2);
-    const fone = t => t ? `<span class="meio"><span class="num">${esc(fmtFone(t))}</span><button class="lnk" type="button" data-copy="${esc(soDigitos(t))}" data-copy-what="Telefone">copiar</button></span>` : '';
+    const fone = t => { const wa = waLink(t); return `<span class="meio"><span class="num">${esc(fmtFone(t))}</span><button class="lnk" type="button" data-copy="${esc(soDigitos(t))}" data-copy-what="Telefone">copiar</button>${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</span>`; };
+    const email = e => `<span class="meio"><a href="mailto:${esc(e)}">${esc(e)}</a><button class="lnk" type="button" data-copy="${esc(e)}" data-copy-what="E-mail">copiar</button></span>`;
     return `<li class="ct ${i === 0 && c._ok ? 'top' : ''}">
       <div class="ct-h"><span class="nm">${esc(c.nome)}</span>${c.cargo ? `<span class="sm">${esc(c.cargo)}</span>` : ''}
         ${c._ok ? badge(`atendeu ${c._ok}x`, 'success') : c._n ? badge(`${c._n} tentativa${c._n > 1 ? 's' : ''} sem sucesso`, 'neutral') : ''}
         ${c.principal === 'Sim' ? badge('principal', 'accent') : ''}
-        <span class="spacer"></span>${badge(c.origem === 'Sense' ? 'Sense' : 'cadastrado pela cobrança', 'neutral')}</div>
-      <div class="ct-m">${fone(c.telefone)}${fone(c.telefone2)}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-        ${c.email ? `<span class="meio"><a href="mailto:${esc(c.email)}">${esc(c.email)}</a><button class="lnk" type="button" data-copy="${esc(c.email)}" data-copy-what="E-mail">copiar</button></span>` : ''}
-        ${c.origem === 'Cobrança' ? `<button class="lnk" type="button" data-ct-rem="${esc(c.contato_id)}">remover</button>` : ''}</div>
+        <span class="spacer"></span>${badge(c.mista ? 'Sense + cobrança' : c.origem === 'Sense' ? 'Sense' : 'cadastrado pela cobrança', 'neutral')}</div>
+      ${c.fones.length + c.emails.length || (c.origem === 'Cobrança' && c.ids.length === 1) ? `<div class="ct-m">${c.fones.map(fone).join('')}${c.emails.map(email).join('')}
+        ${c.origem === 'Cobrança' && c.ids.length === 1 ? `<button class="lnk" type="button" data-ct-rem="${esc(c.contato_id)}">remover</button>` : ''}</div>` : '<div class="sm">Sem telefone ou e-mail no cadastro.</div>'}
       ${c.observacao ? `<div class="ct-obs">${esc(c.observacao)}</div>` : ''}
       ${c._ult ? `<div class="sm">Último registro com essa pessoa: ${fmtDT(c._ult)}</div>` : ''}
     </li>`;
   };
   return `<h3>Contatos ${badge(cts.length)} <button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" type="button" id="ctAdd"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar contato</button></h3>
-    ${cts.length ? `<ul class="ct-list">${cts.map(item).join('')}</ul>` : `<div class="empty compact">Nenhum contato no Sense nem cadastrado pela cobrança. Use "Adicionar contato" quando descobrir com quem falar.</div>`}
+    ${cts.length ? `<ul class="ct-list">${vis.map(item).join('')}</ul>${resto > 0 ? `<div class="ct-mais"><button class="arrow-btn" data-variant="ghost" data-tone="accent" data-size="sm" type="button" id="ctMais" aria-expanded="${todos}">${todos ? 'Ver menos' : `Ver mais ${resto} contato${resto > 1 ? 's' : ''}`}</button></div>` : ''}` : `<div class="empty compact">Nenhum contato no Sense nem cadastrado pela cobrança. Use "Adicionar contato" quando descobrir com quem falar.</div>`}
     <form class="ct-form" id="ctForm" autocomplete="off" hidden>
       ${ctCamposHTML('ctN')}
       <div class="err full" id="ctErr" role="alert" hidden></div>
@@ -549,6 +592,7 @@ function contatosHTML(f){
 }
 function ligarContatos(f){
   const box = $('ctBox'); if (!box) return;
+  if ($('ctMais')) $('ctMais').onclick = () => { CT_ABERTO = CT_ABERTO === f.codigo ? null : f.codigo; box.innerHTML = contatosHTML(f); ligarContatos(f); $('ctMais')?.focus(); };
   $('ctAdd').onclick = () => { $('ctForm').hidden = false; $('ctAdd').hidden = true; $('ctNNome').focus(); };
   $('ctCancel').onclick = () => { $('ctForm').hidden = true; $('ctAdd').hidden = false; $('ctErr').hidden = true; };
   $('ctForm').onsubmit = async e => {
@@ -828,8 +872,9 @@ function fechar(){ $('drawer').hidden = true; $('scrim').hidden = true; UI.open 
 function ctOpcoes(f, cur){
   const cts = contatosDe(f.codigo);
   if (cur === undefined) { const ult = DATA.interacoes.filter(i => i.codigo === f.codigo && i.contato_id && i.sucesso === 'Sim').sort((a,b) => String(b.data_hora).localeCompare(String(a.data_hora)))[0];
-    cur = ult && cts.some(c => c.contato_id === ult.contato_id) ? ult.contato_id : ''; }
-  return `<option value="">Não informado</option>` + cts.map(c => `<option value="${esc(c.contato_id)}" ${c.contato_id === cur ? 'selected' : ''}>${esc(ctResumo(c))}${c._ok ? ` (atendeu ${c._ok}x)` : ''}</option>`).join('')
+    cur = ult ? ult.contato_id : ''; }
+  const sel = grupoDe(f.codigo, cur);
+  return `<option value="">Não informado</option>` + cts.map(c => `<option value="${esc(c.contato_id)}" ${c === sel ? 'selected' : ''}>${esc(ctResumo(c))}${c._ok ? ` (atendeu ${c._ok}x)` : ''}</option>`).join('')
     + `<option value="__novo" ${cur === '__novo' ? 'selected' : ''}>+ Outra pessoa (cadastrar contato novo)</option>`;
 }
 function formHTML(f){
@@ -874,10 +919,10 @@ function ligarForm(f){
   $('fSt').onchange = sync; sync();
   $('fSuc').onchange = () => { $('fSucTxt').textContent = $('fSuc').checked ? 'Sim' : 'Não'; };
   const ctInfo = () => {
-    const v = $('fCt').value, c = contatosDe(f.codigo).find(x => x.contato_id === v);
+    const v = $('fCt').value, c = grupoDe(f.codigo, v);
     $('fCtNovo').hidden = v !== '__novo';
-    const wa = c && (waLink(c.telefone) || waLink(c.telefone2));
-    $('fCtInfo').innerHTML = !c ? '' : [c.telefone && `<span class="num">${esc(fmtFone(c.telefone))}</span>`, c.telefone2 && `<span class="num">${esc(fmtFone(c.telefone2))}</span>`, wa && `<a class="lnk" href="${wa}" target="_blank" rel="noopener">abrir WhatsApp</a>`, c.email && `<span>${esc(c.email)}</span>`].filter(Boolean).join('');
+    const wa = c && c.fones.map(waLink).find(Boolean);
+    $('fCtInfo').innerHTML = !c ? '' : [...c.fones.map(t => `<span class="num">${esc(fmtFone(t))}</span>`), wa && `<a class="lnk" href="${wa}" target="_blank" rel="noopener">abrir WhatsApp</a>`, ...c.emails.map(e => `<span>${esc(e)}</span>`)].filter(Boolean).join('');
   };
   $('fCt').onchange = () => { ctInfo(); if ($('fCt').value === '__novo') $('fCtNNome').focus(); };
   ctInfo();
@@ -904,10 +949,10 @@ function ligarForm(f){
     const b = $('btnSalvar'); b.disabled = true; b.textContent = 'Salvando…';
     try {
       if (novoCt) {   // 1º grava o contato novo; se o registro falhar depois, o contato já fica selecionado para tentar de novo
-        try { const c = await salvarContatoApi(f, novoCt); atualizarContatos(f); $('fCt').value = c.contato_id; $('fCt').dispatchEvent(new Event('change')); ctSel = c.contato_id; }
+        try { const c = await salvarContatoApi(f, novoCt); atualizarContatos(f); const g = grupoDe(f.codigo, c.contato_id); ctSel = g ? g.contato_id : ''; $('fCt').value = ctSel; $('fCt').dispatchEvent(new Event('change')); }
         catch (err) { er.textContent = msgErroContato(err); er.hidden = false; b.disabled = false; b.textContent = 'Salvar registro'; return; }
       }
-      const ct = contatosDe(f.codigo).find(x => x.contato_id === ctSel);
+      const ct = grupoDe(f.codigo, ctSel);
       Object.assign(body, { contato_id: ct ? ct.contato_id : '', contato_nome: ct ? ct.nome : '', contato_meio: meioDe(ct, body.canal) });
       const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body });
       aplicarFila(r.fila); if (r.interacao) { DATA.interacoes.push({ ...r.interacao, codigo:String(r.interacao.codigo) }); indexarContatos(); }
@@ -1294,6 +1339,12 @@ function demoData(){
     for (let k = 0; k < nCt; k++){ const [pn, pc] = pessoas[(i + k*2) % pessoas.length]; const dom = nm.split(' ')[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
       contatos.push({ contato_id:'S'+(7000+i*10+k), codigo:cod, cliente:nm, nome:pn, cargo:pc, email:pn.split(' ')[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')+'@'+dom+'.com.br', telefone: k === 0 ? '+55119'+String(80000000 + i*1371).slice(0,8) : '+551133'+String(400000+i*17).slice(0,6), telefone2:'', origem:'Sense', principal: k === 0 ? 'Sim' : '', ativo:'Sim', observacao: i % 7 === 0 && k === 0 ? 'Prefere WhatsApp, após as 14h' : '', criado_em:'2025-02-10T09:00', criado_por:'Sense', atualizado_em:H+'T06:30' }); }
     if (i % 6 === 1) contatos.push({ contato_id:'C-demo-'+i, codigo:cod, cliente:nm, nome:'Marcos (tesouraria)', cargo:'Tesouraria', email:'', telefone:'(48) 99123-'+String(4000+i), telefone2:'', origem:'Cobrança', principal:'', ativo:'Sim', observacao:'', criado_em:add(h,-3)+'T10:00', criado_por:'Lilian', atualizado_em:add(h,-3)+'T10:00' });
+    if (i === 0) {   // como vem do Sense de verdade: "código - empresa - pessoa", pessoa repetida, mesmo número em vários contatos
+      const sx = (n, t, e) => contatos.push({ contato_id:'S'+(7900+contatos.length), codigo:cod, cliente:nm, nome:n, cargo:'', email:e||'', telefone:t||'', telefone2:'', origem:'Sense', principal:'', ativo:'Sim', observacao:'', criado_em:'2025-02-10T09:00', criado_por:'Sense', atualizado_em:H+'T06:30' });
+      const p = cod + ' - ALFA COMERCIO - ';
+      sx(p+'Guilherme','+5519996749223'); sx(p+'Guilherme'); sx(p+'Rodolfo','19981609993'); sx(p+'Rodolfo'); sx(p+'Rodolfo','+55 19 98160-9993');
+      sx(p+'Rodrigo','(19) 99673-6518'); sx(p+'Rodrigo'); sx(nm.toUpperCase(),'','alfalicitacoes@hotmail.com'); sx(nm.toUpperCase(),'019996749223'); sx(nm.toUpperCase(),'(19) 99853-8096'); sx(nm.toUpperCase(),'','ALFALICITACOES@hotmail.com');
+    }
     const ctDe = () => contatos.find(c => c.codigo === cod);
     const reg = (dd, st, extra) => { const ct = ctDe(); inter.push({ id:'INT-demo-'+inter.length, data_hora:add(h,-dd)+'T'+(9+inter.length%8)+':15', codigo:cod, cliente:nm, responsavel:f.responsavel, canal:['WhatsApp','Telefone (55PBX)','E-mail'][inter.length%3], iniciado_por:'Cobrança', sucesso: extra?.sucesso || 'Sim', motivo_atraso: extra?.motivo || 'Aguardando recebimento de clientes', status_definido:st, resumo: extra?.resumo || 'Contato com o financeiro do cliente.', promessa_data: extra?.pd || '', promessa_valor: extra?.pv || '', forma_acordo: extra?.fa || '', retorno_em: extra?.re || '', dias_atraso_no_registro: Math.max(1,dmax-dd), valor_aberto_no_registro: vA, contato_id: ct ? ct.contato_id : '', contato_nome: ct ? ct.nome : '', contato_meio: ct ? ct.telefone : '' }); f.qtd_contatos++; f.ultimo_contato_em = add(h,-dd)+'T10:15'; f.ultimo_contato_por = f.responsavel; };
     if (cen === 'Em negociação'){ reg(2,'Em negociação',{resumo:'Pediu desconto na multa, vou alinhar com o financeiro.'}); f.status='Em negociação'; }

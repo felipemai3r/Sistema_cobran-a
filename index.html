@@ -604,7 +604,9 @@ function abrir(cod, keepForm){
   if (f.marco_atingido) alerts.push(`<div class="alert-box ab-gulf"><b>Marco atingido:</b> ${esc(f.marco_atingido)}${f.proximo_marco ? ' · próximo: ' + esc(f.proximo_marco) : ''}</div>`);
   else if (f.proximo_marco) alerts.push(`<div class="alert-box ab-gulf"><b>Próximo marco:</b> ${esc(f.proximo_marco)}</div>`);
   if (f.organico === 'Sim') alerts.push(`<div class="alert-box ab-green">Costuma pagar sozinho (orgânico): atrasos anteriores sempre pagos em até 5 dias.</div>`);
-  if (f.situacao === 'Fora da fila') alerts.push(`<div class="alert-box ab-gulf"><b>Fora da fila:</b> cliente não está mais ativo no Sense (${esc(f.status_cliente_sense || 'inativo')}). Não entra na cobrança do piloto.</div>`);
+  if (f.situacao === 'Fora da fila') alerts.push(f.resultado === 'Sem mensalidade em atraso'
+    ? `<div class="alert-box ab-gulf"><b>Fora da fila:</b> não tem mensalidade em atraso. O que está em aberto é de outro tipo (contratação, setup, up/xsell), que a fila não cobra.</div>`
+    : `<div class="alert-box ab-gulf"><b>Fora da fila:</b> cliente não está mais ativo no Sense (${esc(f.status_cliente_sense || 'inativo')}). Não entra na cobrança do piloto.</div>`);
   const dp = f.situacao === 'Pago' ? diasPagto(f) : null, dpTxt = dp === null ? '' : dp <= 0 ? ' · pagou em dia' : ` · pagou com <b>${dp} dia${dp === 1 ? '' : 's'}</b> de atraso`;
   if (f._st === 'Pago antes da fila (SI)') alerts.push(`<div class="alert-box ab-green"><b>Já estava pago no SI</b> em ${fmtD(f.data_pagamento)}${dpTxt}. O Sense ainda não tinha dado baixa; não conta como valor recuperado.</div>`);
   else if (f.situacao === 'Pago') alerts.push(`<div class="alert-box ab-green"><b>${esc(f._st)}</b> em ${fmtD(f.data_pagamento)}${dpTxt} · ${brl(f.valor_recuperado)}</div>`);

@@ -66,6 +66,7 @@ textarea.ctl{min-height:var(--space-80);resize:vertical}
 .gate .sub{margin:var(--space-component-xs) 0 0;color:var(--color-content-secondary)}
 .gate .actions{display:grid;gap:var(--space-component-sm);padding-top:var(--space-component-xs)}
 .gate .priv{margin:0;text-align:center}
+.gate .hint{margin:0}
 
 /* ---------- topo ---------- */
 header.top{background:var(--color-surface-inverted);color:var(--color-content-inverted)}
@@ -231,6 +232,13 @@ td.marco{white-space:normal;min-width:200px;max-width:280px}
 .ct-mais{display:flex;justify-content:center;margin-top:var(--space-component-sm)}
 .form .ct-form{margin-top:0}
 
+/* liderança: decisão 60+ e acordo parcelado */
+.ac-tits{display:grid;gap:var(--space-component-sm);min-width:0;margin:0;padding:0;border:0}
+.ac-tits legend{margin-bottom:var(--space-component-sm);padding:0}
+.ac-sched{display:flex;flex-wrap:wrap;gap:var(--space-component-xs);margin-top:var(--space-component-xs)}
+.ac-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-component-sm)}
+.ac-total{margin:0}
+
 footer{display:grid;gap:var(--space-component-xs);padding-block:var(--space-component-lg) 0}
 footer p{margin:0}
 
@@ -272,6 +280,7 @@ footer p{margin:0}
       <select class="ctl" id="gUser"><option value="">Selecione…</option></select></div>
     <div class="field"><label class="arrow-label" for="gToken">Chave de acesso</label>
       <input class="ctl" id="gToken" type="password" placeholder="Cole a chave enviada pelo Felipe"></div>
+    <p class="sm hint">Liderança (Laucilene, Ryane, Felipe): entre com a chave da liderança para aprovar acordos e decidir os clientes com mais de 60 dias.</p>
     <div class="actions">
       <button class="arrow-btn arrow-btn--block" data-variant="primary" data-tone="accent" data-size="md" id="gBtn" type="submit">Entrar</button>
       <button class="arrow-btn arrow-btn--block" data-variant="secondary" data-tone="neutral" data-size="md" id="gDemo" type="button">Ver modo demonstração (dados fictícios)</button>
@@ -333,7 +342,8 @@ const CONFIG = {
   API_BASE: 'https://effecti.app.n8n.cloud/webhook',   // n8n de produção (workflow 03 - API Cobrança)
   ENDPOINT_DADOS: '/cobranca/dados',
   ENDPOINT_ACAO: '/cobranca/acao',
-  USUARIOS: ['Lilian', 'Karen', 'Laucilene', 'Felipe'], // nomes exibidos no login (os responsáveis de carteira vêm da aba Config)
+  USUARIOS: ['Lilian', 'Karen', 'Laucilene', 'Ryane', 'Felipe'], // nomes exibidos no login (os responsáveis de carteira vêm da aba Config)
+  LIDERANCA: ['Laucilene', 'Ryane', 'Felipe'],   // quem decide 60+ dias e acordos (no ar vale a CHAVE da liderança; a lista só é usada no modo demonstração)
   PAGE_SIZE: 60,
   AUTO_REFRESH_MIN: 15,
   // leitor de .xlsx (SheetJS), baixado só quando alguém abre "Conferir pagos no SI"
@@ -389,6 +399,8 @@ function statusOf(f){
   if (f.situacao === 'Pago') return f.resultado || (num(f.qtd_contatos) > 0 ? 'Pago após cobrança' : 'Pago sem cobrança');
   if (f.situacao === 'Aguardando') return 'Aguardando';
   if (f.situacao === 'Fora da fila') return 'Fora da fila';
+  const d = dec60(f); if (d && d.situacao === 'Parar cobrança') return 'Parado pela liderança';
+  const a = acordoDe(f.codigo); if (acordoCobre(f, a)) return a.situacao === 'Aprovado' ? 'Em acordo' : 'Acordo em aprovação';
   const st = f.status || 'Sem contato';
   if (st === 'Promessa de pagamento' && f.promessa_data && f.promessa_data < today()) return 'Promessa quebrada';
   if (st === 'Retorno agendado' && f.retorno_em && String(f.retorno_em).slice(0,10) <= today()) return 'Retorno hoje';
@@ -398,7 +410,8 @@ function statusOf(f){
 const TAG = {
   'Sem contato':'accent','Em negociação':'warning','Retorno agendado':'neutral','Retorno hoje':'premium','Promessa de pagamento':'success',
   'Promessa quebrada':'error','Não cobrar – Saving CS':'inverted','Cancelamento agendado':'neutral','Aguardando':'neutral',
-  'Pago após cobrança':'success','Pago sem cobrança':'success','Pago antes da fila (SI)':'neutral','Fora da fila':'neutral'
+  'Pago após cobrança':'success','Pago sem cobrança':'success','Pago antes da fila (SI)':'neutral','Fora da fila':'neutral',
+  'Parado pela liderança':'inverted','Continuar cobrando':'success','Em acordo':'success','Acordo em aprovação':'warning'
 };
 const STRIPE = { 'Promessa quebrada':'var(--color-feedback-error)', 'Retorno hoje':'var(--color-feedback-premium)', 'Sem contato':'var(--color-action-primary)', 'Em negociação':'var(--color-feedback-warning)', 'Promessa de pagamento':'var(--color-feedback-success)' };
 const badge = (txt, tone) => `<span class="arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="${tone || 'neutral'}">${esc(txt)}</span>`;
@@ -411,17 +424,72 @@ const TABS = [
   { id:'promessa',  label:'Promessas',          test:s => s === 'Promessa de pagamento' },
   { id:'negociacao',label:'Em negociação',      test:s => s === 'Em negociação' },
   { id:'agendado',  label:'Retorno agendado',   test:s => s === 'Retorno agendado' },
-  { id:'naocobrar', label:'Não cobrar / Cancel.', test:s => s === 'Não cobrar – Saving CS' || s === 'Cancelamento agendado' || s === 'Fora da fila' },
+  { id:'lideranca', label:'Liderança',          test:(s, f) => f._pend.length > 0, cls:'warn' },
+  { id:'acordos',   label:'Acordos',            test:s => s === 'Em acordo' || s === 'Acordo em aprovação' },
+  { id:'naocobrar', label:'Não cobrar / Cancel.', test:s => s === 'Não cobrar – Saving CS' || s === 'Cancelamento agendado' || s === 'Fora da fila' || s === 'Parado pela liderança' },
   { id:'aguardando',label:'Aguardando',         test:s => s === 'Aguardando' },
   { id:'pagos',     label:'Pagos',              test:s => s.startsWith('Pago') },
   { id:'todos',     label:'Todos em aberto',    test:s => !s.startsWith('Pago') && s !== 'Aguardando' && s !== 'Fora da fila' }
 ];
-const PRIO = { 'Promessa quebrada':0, 'Retorno hoje':1, 'Sem contato':2, 'Em negociação':3, 'Promessa de pagamento':4, 'Retorno agendado':5, 'Cancelamento agendado':6, 'Não cobrar – Saving CS':7, 'Aguardando':8, 'Fora da fila':8, 'Pago após cobrança':9, 'Pago sem cobrança':9, 'Pago antes da fila (SI)':9 };
+const PRIO = { 'Promessa quebrada':0, 'Retorno hoje':1, 'Sem contato':2, 'Em negociação':3, 'Promessa de pagamento':4, 'Retorno agendado':5, 'Cancelamento agendado':6, 'Acordo em aprovação':6, 'Em acordo':6, 'Não cobrar – Saving CS':7, 'Parado pela liderança':7, 'Aguardando':8, 'Fora da fila':8, 'Pago após cobrança':9, 'Pago sem cobrança':9, 'Pago antes da fila (SI)':9 };
 // régua (mesmos textos do sync): usada para recalcular o cliente quando uma baixa do SI tira só parte das parcelas
 const MARCOS = [[3,'Bloqueio da plataforma'],[20,'Aviso de contrato ativo (e-mail)'],[30,'Aviso prévio de protesto'],[45,'Notificação formal de protesto'],[60,'Churn por inadimplência (validar com CS)']];
 const faixaDe = d => d<=5?'1–5':d<=10?'6–10':d<=15?'11–15':d<=20?'16–20':d<=25?'21–25':d<=30?'26–30':d<=45?'31–45':d<=60?'46–60':'60+';
 const marcoAt = d => { const m = MARCOS.filter(x => d >= x[0]).pop(); return m ? `D+${m[0]} · ${m[1]}` : ''; };
 const proxMarco = d => { const m = MARCOS.find(x => x[0] > d); if (!m) return ''; const n = m[0] - d; return `D+${m[0]} · ${m[1]} (em ${n} dia${n === 1 ? '' : 's'})`; };
+
+/* ================= LIDERANÇA (aba Aprovacoes) =================
+   60+ dias: o cliente na fila com atraso acima de param:lideranca_dias (60) fica com decisão pendente;
+   a liderança decide "Continuar cobrando" ou "Parar cobrança" (uma vez por ciclo; até lá a régua segue).
+   Acordo parcelado: a operadora registra (parcelas cobertas, nº de vezes, valor, 1º vencimento);
+   a liderança aprova e, depois do último vencimento, confere no SI e dá o check final (baixa das parcelas). */
+let APV = { porId: new Map(), acordo: new Map(), hist: new Map() };
+const ehLider = () => DATA?.perfil === 'lideranca';
+const limiteLider = () => num(DATA?.config?.params?.lideranca_dias) || 60;
+function indexarAprov(){
+  APV = { porId: new Map(), acordo: new Map(), hist: new Map() };
+  DATA.aprovacoes.forEach(a => {
+    APV.porId.set(a.id, a);
+    if (a.tipo !== 'Parcelamento') return;
+    (APV.hist.get(a.codigo) || APV.hist.set(a.codigo, []).get(a.codigo)).push(a);
+    if (a.situacao === 'Aguardando liderança' || a.situacao === 'Aprovado') APV.acordo.set(a.codigo, a);
+  });
+}
+const dec60 = f => APV.porId.get('L60-' + f.codigo + '-' + (f.data_entrada || 'sem-ciclo'));
+const acordoDe = cod => APV.acordo.get(cod);
+const titsAcordo = a => String(a?.titulos || '').split(',').map(x => x.trim()).filter(Boolean);
+// o acordo "segura" o cliente quando todas as parcelas em aberto estão nele (parcela nova fora do acordo volta a ser cobrada)
+function acordoCobre(f, a){
+  if (!a) return false;
+  const ids = new Set(titsAcordo(a)), ab = DATA.titulos.filter(t => t.codigo === f.codigo && t.pago !== 'Sim');
+  return ab.length > 0 && ab.every(t => ids.has(String(t.titulo_id)));
+}
+const addMeses = (iso, k) => { const [y, m, d] = iso.split('-').map(Number); const ult = new Date(y, m + k, 0).getDate(); return ymd(new Date(y, m - 1 + k, Math.min(d, ult))); };
+const vencsAcordo = a => { const n = Math.max(0, Math.floor(num(a.acordo_parcelas))), p = String(a.acordo_primeiro_venc || ''); return /^\d{4}-\d{2}-\d{2}$/.test(p) ? Array.from({ length:n }, (_, k) => addMeses(p, k)) : []; };
+// o que a liderança precisa fazer neste cliente
+function pendLider(f){
+  const p = [], a = acordoDe(f.codigo);
+  if (a && a.situacao === 'Aguardando liderança') p.push('Aprovar acordo');
+  if (a && a.situacao === 'Aprovado') { const v = vencsAcordo(a); if (f.situacao === 'Pago' || (v.length && v[v.length - 1] < today())) p.push('Conferir acordo'); }
+  if (f.situacao === 'Na fila' && num(f.dias_atraso_max) > limiteLider() && !dec60(f) && !acordoCobre(f, a)) p.push('Decidir 60+ dias');
+  return p;
+}
+const msgErroLider = err => ({
+  so_lideranca: 'Só a liderança decide. Saia e entre com a chave da liderança.',
+  informe_o_motivo: 'Escreva o motivo no comentário.',
+  decisao_invalida: 'Decisão inválida. Atualize a página.',
+  acordo_ja_existe: 'Este cliente já tem um acordo em aprovação ou ativo. Clique em Atualizar dados.',
+  transicao_invalida: 'Esse acordo já mudou de situação. Clique em Atualizar dados.',
+  acordo_nao_encontrado: 'Acordo não encontrado na planilha. Clique em Atualizar dados.',
+  acordo_sem_parcelas: 'Marque pelo menos uma parcela.',
+  acordo_qtd_parcelas: 'O número de parcelas vai de 1 a 36.',
+  acordo_valor: 'Informe o valor de cada parcela.',
+  acordo_primeiro_venc: 'Informe o 1º vencimento.',
+  cliente_sem_parcela_em_aberto: 'Este cliente não tem parcela em aberto na fila.',
+  acao_invalida: 'O n8n ainda não tem a versão nova do workflow 03 (liderança). Nada foi gravado; avise o Felipe.',
+  falha_ao_gravar_aprovacao: 'O n8n não conseguiu gravar na aba Aprovacoes (' + (err.detalhe || 'sem detalhe') + '). Avise o Felipe.',
+  falha_ao_gravar_baixas: 'O n8n não conseguiu gravar a baixa na aba Baixas_SI (' + (err.detalhe || 'sem detalhe') + '). O acordo não foi quitado; avise o Felipe.'
+}[err.message] || 'Não foi possível salvar (' + err.message + '). Tente de novo.');
 
 /* ================= API ================= */
 async function api(path, opts = {}){
@@ -462,7 +530,10 @@ function normalizar(){
   ['responsavel','canal','motivo','status','forma_acordo'].forEach(k => DATA.config[k] = DATA.config[k] || []);
   DATA.config.params = DATA.config.params || {};
   DATA.contatos = (DATA.contatos || []).map(c => ({ ...c, contato_id: String(c.contato_id ?? ''), codigo: String(c.codigo ?? ''), telefone: String(c.telefone ?? ''), telefone2: String(c.telefone2 ?? '') })).filter(c => c.contato_id && c.codigo);
+  DATA.aprovacoes = (DATA.aprovacoes || []).map(a => ({ ...a, id: String(a.id ?? ''), codigo: String(a.codigo ?? ''), titulos: String(a.titulos ?? '') })).filter(a => a.id);
+  DATA.perfil = DATA.perfil === 'lideranca' ? 'lideranca' : 'operacao';
   indexarContatos();
+  indexarAprov();
   aplicarBaixas();
 }
 
@@ -690,7 +761,7 @@ function base(){
     (!UI.resp || f.responsavel === UI.resp) &&
     (!UI.faixa || f.faixa === UI.faixa) &&
     (!UI.busca || casaBusca(f, UI.busca))
-  ).map(f => ({ ...f, _st: statusOf(f) }));
+  ).map(f => ({ ...f, _st: statusOf(f), _pend: pendLider(f) }));
 }
 
 /* ================= RENDER ================= */
@@ -699,7 +770,7 @@ function renderTudo(){ renderTabs(); renderCards(); renderTabela(); }
 function renderTabs(){
   const b = base();
   $('tabs').innerHTML = TABS.map(t => {
-    const c = b.filter(f => t.test(f._st)).length;
+    const c = b.filter(f => t.test(f._st, f)).length;
     const tone = c && t.cls === 'alert' ? 'error' : c && t.cls === 'warn' ? 'premium' : 'neutral';
     return `<button type="button" class="tab" aria-pressed="${UI.tab===t.id}" data-tab="${t.id}">${esc(t.label)} <span class="c num arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="${tone}">${c}</span></button>`;
   }).join('');
@@ -727,6 +798,7 @@ function renderCards(){
     <div class="card red"><div class="l">Promessas quebradas</div><div class="v num">${quebr.length}</div><div class="s">${brlK(sum(quebr,'valor_aberto'))} prometidos e não pagos</div></div>
     <div class="card yellow"><div class="l">Previsão · 10 dias</div><div class="v num">${brlK(sum(prev10,'promessa_valor'))}</div><div class="s">${prev10.length} promessas · ${promHoje.length} para hoje</div></div>
     <div class="card green"><div class="l">Recuperado no mês</div><div class="v num">${brlK(sum(pagosMes,'valor_recuperado'))}</div><div class="s">${recCob.length} após cobrança · ${recSem.length} sem cobrança</div></div>
+    <div class="card yellow"><div class="l">Liderança</div><div class="v num">${b.filter(f => f._pend.length).length}</div><div class="s">${b.filter(f => f._pend.includes('Decidir 60+ dias')).length} com 60+ dias · ${b.filter(f => f._pend.some(x => x !== 'Decidir 60+ dias')).length} acordos</div></div>
     <div class="card"><div class="l">Contatos hoje</div><div class="v num">${contHoje.length}</div><div class="s">${contHoje.filter(i => i.sucesso === 'Sim').length} com sucesso</div></div>`;
 }
 
@@ -749,7 +821,7 @@ function ordenar(rows){
 }
 function renderTabela(){
   const t = TABS.find(t => t.id === UI.tab);
-  let rows = base().filter(f => t.test(f._st));
+  let rows = base().filter(f => t.test(f._st, f));
   rows = ordenar(rows);
   $('listTitle').textContent = t.label;
   $('tblCount').textContent = rows.length ? `${rows.length} cliente${rows.length>1?'s':''} · ${brl(rows.reduce((s,f)=>s+num(f.situacao==='Pago'?f.valor_recuperado:f.valor_aberto),0))}` : '';
@@ -762,7 +834,7 @@ function renderTabela(){
     const pr = f.promessa_data ? `${fmtD(f.promessa_data)} · ${brlK(f.promessa_valor)}` : f.retorno_em ? `Retorno ${fmtDT(f.retorno_em)}` : '—';
     return `<tr data-cod="${esc(f.codigo)}" class="${UI.open===f.codigo?'sel':''}">
       <td><div class="cli"><span class="stripe" style="--_stripe:${STRIPE[f._st]||'var(--color-border-default)'}"></span><div class="cli-t"><span class="nm" title="${esc(f.cliente)}">${esc(f.cliente)}</span><span class="sm">${esc(f.codigo)} · ${esc(f.cnpj)}${f.organico==='Sim'?' · orgânico':''}</span></div></div></td>
-      <td>${tag(f._st)}</td>
+      <td>${tag(f._st)}${f._pend.length ? ' ' + badge(f._pend[0], 'premium') : ''}</td>
       <td>${esc(f.responsavel||'—')}</td>
       <td class="r">${f.situacao === 'Pago' ? (diasPagto(f) === null ? '—' : `<b>${diasPagto(f)}d</b> <span class="sm">ao pagar</span>`) : `<b>${num(f.dias_atraso_max)}d</b> <span class="sm">${esc(f.faixa||'')}</span>`}</td>
       <td class="r">${num(f.qtd_titulos_abertos)}</td>
@@ -796,6 +868,10 @@ function abrir(cod, keepForm){
   if (f._st === 'Promessa quebrada') alerts.push(`<div class="alert-box ab-red"><b>Promessa quebrada:</b> prometeu ${brl(f.promessa_valor)} para ${fmtD(f.promessa_data)} e ainda não pagou.</div>`);
   if (f._st === 'Retorno hoje') alerts.push(`<div class="alert-box ab-orange"><b>Retorno agendado:</b> ${fmtDT(f.retorno_em)}.</div>`);
   if (f.status === 'Não cobrar – Saving CS' || f.nao_cobrar_motivo) alerts.push(`<div class="alert-box ab-dark"><b>Não cobrar:</b> ${esc(f.nao_cobrar_motivo || 'cliente em saving pelo CS')}</div>`);
+  if (f._st === 'Parado pela liderança') { const d = dec60(f); alerts.push(`<div class="alert-box ab-dark"><b>Cobrança parada pela liderança</b> (${esc(d.decidido_por || '—')}, ${fmtDT(d.decidido_em)})${d.comentario ? ': ' + esc(d.comentario) : ''}</div>`); }
+  if (pendLider(f).includes('Decidir 60+ dias')) alerts.push(`<div class="alert-box ab-orange"><b>${num(f.dias_atraso_max)} dias de atraso:</b> a liderança decide se a cobrança continua. Até a decisão, siga a régua normal.</div>`);
+  if (f._st === 'Em acordo') alerts.push(`<div class="alert-box ab-green"><b>Em acordo parcelado</b> aprovado pela liderança. Não cobrar as parcelas do acordo; acompanhe os vencimentos abaixo.</div>`);
+  if (f._st === 'Acordo em aprovação') alerts.push(`<div class="alert-box ab-orange"><b>Acordo parcelado aguardando a liderança.</b> Não cobrar as parcelas do acordo enquanto isso.</div>`);
   if (f.marco_atingido) alerts.push(`<div class="alert-box ab-gulf"><b>Marco atingido:</b> ${esc(f.marco_atingido)}${f.proximo_marco ? ' · próximo: ' + esc(f.proximo_marco) : ''}</div>`);
   else if (f.proximo_marco) alerts.push(`<div class="alert-box ab-gulf"><b>Próximo marco:</b> ${esc(f.proximo_marco)}</div>`);
   if (f.organico === 'Sim') alerts.push(`<div class="alert-box ab-green">Costuma pagar sozinho (orgânico): atrasos anteriores sempre pagos em até 5 dias.</div>`);
@@ -835,6 +911,8 @@ function abrir(cod, keepForm){
         ${f.observacao ? `<div class="alert-box ab-gulf obs"><b>Obs.:</b> ${esc(f.observacao)}</div>` : ''}
       </div>
 
+      ${dec60HTML(f)}
+
       <div class="dr-sec" id="ctBox">${contatosHTML(f)}</div>
 
       <div class="dr-sec">
@@ -845,6 +923,8 @@ function abrir(cod, keepForm){
         : `<div class="empty compact">Nenhuma parcela em aberto.</div>`}
         ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)}, ${num(t.dias_atraso)}d de atraso${String(t.status_sense).startsWith('Baixa SI') ? ', baixa pelo SI' : ''})`).join(' · ')}</p>` : ''}
       </div>
+
+      ${acordoHTML(f)}
 
       <div class="dr-sec">
         <h3>Registrar contato</h3>
@@ -863,9 +943,162 @@ function abrir(cod, keepForm){
     </div>`;
   mostrarDrawer('Detalhes do cliente');
   document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.cod === cod));
-  ligarFicha(f); ligarContatos(f); ligarForm(f);
+  ligarFicha(f); ligarContatos(f); ligarForm(f); ligarLider(f);
 }
 function fechar(){ $('drawer').hidden = true; $('scrim').hidden = true; UI.open = null; UI.modo = null; document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel')); }
+
+/* ---------- ficha: decisão 60+ e acordo parcelado ---------- */
+const btn = (id, txt, variant, tone) => `<button class="arrow-btn" data-variant="${variant || 'primary'}" data-tone="${tone || 'accent'}" data-size="md" type="button" id="${id}">${txt}</button>`;
+function dec60HTML(f){
+  const d = dec60(f), lim = limiteLider(), dias = num(f.dias_atraso_max);
+  if (!d && !(f.situacao === 'Na fila' && dias > lim)) return '';
+  const parado = d && d.situacao === 'Parar cobrança';
+  const info = d
+    ? `<div class="alert-box ${parado ? 'ab-dark' : 'ab-green'}"><b>${esc(d.situacao)}</b> · ${esc(d.decidido_por || '—')} em ${fmtDT(d.decidido_em)} (com ${num(d.dias_atraso)} dias)${d.comentario ? ': ' + esc(d.comentario) : ''}</div>`
+    : `<p class="sm note">Cliente com <b>${dias} dias</b> de atraso (acima de ${lim}). A liderança decide se a cobrança continua; até lá, a régua segue normal.</p>`;
+  const acts = ehLider()
+    ? `<div class="field"><label class="arrow-label" for="ldCom">Comentário <span class="muted">(obrigatório para parar)</span></label><textarea class="ctl" id="ldCom" placeholder="Ex.: CS negociando renovação; parar até 15/12"></textarea></div>
+       <div class="err" id="ldErr" role="alert" hidden></div>
+       <div class="ac-acts">${btn('ld60Parar', d && !parado ? 'Trocar para: parar cobrança' : 'Parar cobrança', 'secondary', 'danger')}${btn('ld60Cont', parado ? 'Trocar para: continuar cobrando' : 'Continuar cobrando')}</div>`
+    : `<p class="sm note">Quem decide é a liderança (Laucilene, Ryane ou Felipe), entrando com a chave da liderança.</p>`;
+  return `<div class="dr-sec" id="ld60Box"><h3>Decisão da liderança · 60+ dias ${d ? tag(parado ? 'Parado pela liderança' : 'Continuar cobrando') : badge('Pendente', 'premium')}</h3><div class="stack">${info}${acts}</div></div>`;
+}
+function acordoHTML(f){
+  const a = acordoDe(f.codigo), aberto = f.situacao === 'Na fila' || f.situacao === 'Aguardando';
+  const hist = (APV.hist.get(f.codigo) || []).filter(x => x !== a).sort((x, y) => String(y.solicitado_em).localeCompare(String(x.solicitado_em)));
+  if (!a && !aberto && !hist.length) return '';
+  let corpo = '';
+  if (a) corpo = acordoDetalheHTML(f, a);
+  else if (aberto) corpo = `<p class="sm note">O cliente pediu para parcelar? Registre o acordo aqui. A liderança aprova e, depois do último vencimento, confere no SI e dá o check final (baixa das parcelas).</p>
+    <div class="ac-acts">${btn('acNovo', 'Registrar acordo parcelado', 'secondary', 'accent')}</div><div id="acFormBox"></div>`;
+  const h = hist.length ? `<p class="sm note">Acordos anteriores: ${hist.map(x => `${esc(x.situacao)} em ${fmtD(x.concluido_em || x.decidido_em || x.solicitado_em)} (${num(x.acordo_parcelas)}x ${brl(x.acordo_valor_parcela)})${x.comentario ? ' · ' + esc(x.comentario) : ''}`).join(' · ')}</p>` : '';
+  return `<div class="dr-sec" id="acBox"><h3>Acordo parcelado ${a ? tag(a.situacao === 'Aprovado' ? 'Em acordo' : 'Acordo em aprovação') : ''}</h3><div class="stack">${corpo}${h}</div></div>`;
+}
+function acordoDetalheHTML(f, a){
+  const ids = titsAcordo(a), tits = ids.map(id => DATA.titulos.find(t => String(t.titulo_id) === id)).filter(Boolean);
+  const v = vencsAcordo(a), n = num(a.acordo_parcelas), vp = num(a.acordo_valor_parcela), hoje = today();
+  const abertas = tits.filter(t => t.pago !== 'Sim');
+  const fora = DATA.titulos.filter(t => t.codigo === f.codigo && t.pago !== 'Sim' && !ids.includes(String(t.titulo_id)));
+  const conferir = pendLider(f).includes('Conferir acordo');
+  let acts = '';
+  if (ehLider() && a.situacao === 'Aguardando liderança') acts = `
+    <div class="field"><label class="arrow-label" for="acCom">Comentário <span class="muted">(obrigatório para recusar)</span></label><textarea class="ctl" id="acCom" placeholder="Ex.: ok, conferido com o financeiro"></textarea></div>
+    <div class="err" id="acErr" role="alert" hidden></div>
+    <div class="ac-acts">${btn('acRecusar', 'Recusar', 'secondary', 'danger')}${btn('acAprovar', 'Aprovar acordo')}</div>`;
+  else if (ehLider() && a.situacao === 'Aprovado') acts = `
+    ${conferir ? `<div class="alert-box ab-orange"><b>Último check:</b> ${f.situacao === 'Pago' ? 'o cliente já aparece como pago.' : `o último vencimento do acordo foi ${fmtD(v[v.length - 1])}.`} Confira no SI se todas as parcelas do acordo foram pagas.</div>` : ''}
+    <div class="form">
+      <div class="field"><label class="arrow-label" for="acPagoEm">Quitado em</label><input class="ctl" id="acPagoEm" type="date" value="${esc(hoje)}" max="${esc(hoje)}"></div>
+      <div class="field full"><label class="arrow-label" for="acCom">Comentário <span class="muted">(obrigatório se quebrou)</span></label><textarea class="ctl" id="acCom" placeholder="Ex.: 3 parcelas pagas no cartão, conferido no SI"></textarea></div>
+    </div>
+    <div class="err" id="acErr" role="alert" hidden></div>
+    <div class="ac-acts">${btn('acQuebrar', 'Acordo quebrado', 'secondary', 'danger')}${btn('acQuitar', abertas.length ? `Confirmar quitação (baixa em ${abertas.length} parcela${abertas.length > 1 ? 's' : ''})` : 'Confirmar quitação')}</div>`;
+  else acts = `<p class="sm note">${a.situacao === 'Aprovado' ? 'Depois do último vencimento, a liderança confere no SI e dá o check final.' : 'Aguardando a aprovação da liderança (Laucilene, Ryane ou Felipe).'}</p>`;
+  return `
+    <div class="kv">
+      <div><div class="k">Parcelamento</div><div class="vv num">${n}x de ${brl(vp)}</div></div>
+      <div><div class="k">Total do acordo</div><div class="vv num">${brl(n * vp)}</div></div>
+      <div><div class="k">1º vencimento</div><div class="vv">${fmtD(a.acordo_primeiro_venc)}</div></div>
+      <div><div class="k">Forma</div><div class="vv">${esc(a.acordo_forma || '—')}</div></div>
+      <div><div class="k">Registrado por</div><div class="vv">${esc(a.solicitado_por || '—')} · ${fmtD(a.solicitado_em)}</div></div>
+      ${a.decidido_por ? `<div><div class="k">Aprovado por</div><div class="vv">${esc(a.decidido_por)} · ${fmtD(a.decidido_em)}</div></div>` : ''}
+    </div>
+    <div><div class="sm">Vencimentos do acordo</div><div class="ac-sched">${v.map((x, k) => badge(`${k + 1}ª ${fmtD(x)}`, x < hoje ? 'neutral' : 'accent')).join('')}</div></div>
+    <div><div class="sm">Parcelas originais no acordo (${tits.length}): ${tits.map(t => `${fmtD(t.vencimento)} · ${brl(t.valor)}${t.pago === 'Sim' ? ' (paga)' : ''}`).join(' · ') || '—'}</div></div>
+    ${a.detalhe ? `<div class="alert-box ab-gulf"><b>Combinado:</b> ${esc(a.detalhe)}</div>` : ''}
+    ${a.comentario ? `<div class="sm">Comentário da liderança: ${esc(a.comentario)}</div>` : ''}
+    ${fora.length ? `<div class="alert-box ab-orange">${fora.length} parcela${fora.length > 1 ? 's' : ''} em aberto fora do acordo (${fora.map(t => fmtD(t.vencimento)).join(', ')}): a cobrança dela${fora.length > 1 ? 's' : ''} segue normal.</div>` : ''}
+    ${acts}`;
+}
+function acFormHTML(f){
+  const ab = DATA.titulos.filter(t => t.codigo === f.codigo && t.pago !== 'Sim').sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
+  const ck = '<svg class="arrow-checkbox__check" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return `<form class="form" id="acForm" autocomplete="off">
+    <fieldset class="ac-tits full"><legend class="arrow-label">Parcelas que entram no acordo</legend>
+      ${ab.map(t => `<label class="arrow-checkbox" data-size="md"><input class="arrow-checkbox__input" type="checkbox" name="acTit" value="${esc(t.titulo_id)}" data-valor="${num(t.valor)}" data-total="${num(t.total_devido)}" checked><span class="arrow-checkbox__box" aria-hidden="true">${ck}</span><span class="arrow-checkbox__label">${fmtD(t.vencimento)} · ${brl(t.valor)} <span class="muted">(com multa ${brl(t.total_devido)})</span></span></label>`).join('')}
+    </fieldset>
+    <div class="field"><label class="arrow-label" for="acN">Número de parcelas</label><input class="ctl num" id="acN" type="number" min="1" max="36" step="1" value="${Math.min(3, Math.max(1, ab.length))}"></div>
+    <div class="field"><label class="arrow-label" for="acValor">Valor de cada parcela (R$)</label><input class="ctl num" id="acValor" type="number" min="0" step="0.01"></div>
+    <div class="field"><label class="arrow-label" for="acVenc">1º vencimento</label><input class="ctl" id="acVenc" type="date" value="${esc(today())}"></div>
+    <div class="field"><label class="arrow-label" for="acForma">Forma</label><select class="ctl" id="acForma">${DATA.config.forma_acordo.map(x => `<option ${x === 'Parcelado' ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div class="field full"><label class="arrow-label" for="acObs">Como foi combinado</label><textarea class="ctl" id="acObs" placeholder="Ex.: 3x no cartão pelo link do SI; boletos novos gerados pelo financeiro"></textarea></div>
+    <p class="sm full ac-total" id="acTotal" aria-live="polite"></p>
+    <div class="err full" id="acFErr" role="alert" hidden></div>
+    <div class="full ac-acts">${btn('acCancelar', 'Cancelar', 'secondary', 'neutral')}<button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="md" type="submit" id="acEnviar">Enviar para a liderança</button></div>
+  </form>`;
+}
+// grava a resposta do n8n (linha da aba Aprovacoes) e redesenha
+function aplicarAprov(row){
+  if (!row) return;
+  row = { ...row, id: String(row.id), codigo: String(row.codigo), titulos: String(row.titulos ?? '') };
+  const i = DATA.aprovacoes.findIndex(x => x.id === row.id);
+  if (i >= 0) DATA.aprovacoes[i] = row; else DATA.aprovacoes.push(row);
+  indexarAprov();
+}
+async function enviarAprov(body, errEl, botoes, okMsg){
+  errEl.hidden = true; botoes.forEach(b => b.disabled = true);
+  try {
+    const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body });
+    aplicarAprov(r.aprovacao); toast(okMsg); renderTudo(); if (UI.open) abrir(UI.open); return true;
+  } catch (err) { errEl.textContent = msgErroLider(err); errEl.hidden = false; botoes.forEach(b => b.disabled = false); return false; }
+}
+function ligarLider(f){
+  if ($('ld60Cont')) {
+    const bs = [$('ld60Cont'), $('ld60Parar')];
+    const decidir = decisao => {
+      const c = $('ldCom').value.trim();
+      if (decisao === 'Parar cobrança' && !c) { $('ldErr').textContent = 'Escreva o motivo para parar a cobrança.'; $('ldErr').hidden = false; $('ldCom').focus(); return; }
+      enviarAprov({ acao:'decidir_60', codigo:f.codigo, decisao, comentario:c, por:USER }, $('ldErr'), bs, decisao === 'Parar cobrança' ? 'Cobrança parada pela liderança.' : 'Liderança: continuar cobrando.');
+    };
+    $('ld60Cont').onclick = () => decidir('Continuar cobrando');
+    $('ld60Parar').onclick = () => decidir('Parar cobrança');
+  }
+  const a = acordoDe(f.codigo);
+  const decAcordo = (decisao, okMsg, exigeMotivo) => {
+    const c = $('acCom').value.trim();
+    if (exigeMotivo && !c) { $('acErr').textContent = 'Escreva o motivo no comentário.'; $('acErr').hidden = false; $('acCom').focus(); return Promise.resolve(false); }
+    return enviarAprov({ acao:'decidir_acordo', id:a.id, decisao, comentario:c, por:USER }, $('acErr'), [...document.querySelectorAll('#acBox .ac-acts button')], okMsg);
+  };
+  if ($('acAprovar')) { $('acAprovar').onclick = () => decAcordo('Aprovado', 'Acordo aprovado.'); $('acRecusar').onclick = () => decAcordo('Recusado', 'Acordo recusado: o cliente volta para a cobrança normal.', true); }
+  if ($('acQuebrar')) $('acQuebrar').onclick = () => decAcordo('Quebrado', 'Acordo marcado como quebrado: o cliente volta para a cobrança normal.', true);
+  if ($('acQuitar')) $('acQuitar').onclick = async () => {
+    const er = $('acErr'), pg = $('acPagoEm').value; er.hidden = true;
+    if (!pg || pg > today()) { er.textContent = 'Informe a data da quitação (hoje ou antes).'; er.hidden = false; return; }
+    const ids = new Set(titsAcordo(a)), abertas = DATA.titulos.filter(t => ids.has(String(t.titulo_id)) && t.pago !== 'Sim');
+    const bs = [...document.querySelectorAll('#acBox .ac-acts button')]; bs.forEach(b => b.disabled = true);
+    // 1º dá baixa nas parcelas originais (aba Baixas_SI, como "Acordo quitado"); depois fecha o acordo
+    if (abertas.length) {
+      try { await gravarBaixas(abertas.map(t => ({ titulo_id:String(t.titulo_id), ref_doc:String(t.ref_doc || ''), codigo:t.codigo, cliente:t.cliente, vencimento:t.vencimento, valor:num(t.valor), status_si:'Acordo quitado', data_pagamento:pg, valor_pago:num(t.valor) }))); }
+      catch (err) { er.textContent = msgErroLider(err); er.hidden = false; bs.forEach(b => b.disabled = false); return; }
+    }
+    bs.forEach(b => b.disabled = false);
+    const ok = await decAcordo('Quitado', 'Acordo quitado: parcelas baixadas.');
+    if (!ok && abertas.length) { er.textContent += ' As parcelas já foram baixadas; clique em "Confirmar quitação" de novo para fechar o acordo.'; renderTudo(); }
+  };
+  if ($('acNovo')) $('acNovo').onclick = () => {
+    $('acNovo').hidden = true; $('acFormBox').innerHTML = acFormHTML(f);
+    const tot = () => {
+      const sel = [...document.querySelectorAll('#acForm input[name="acTit"]:checked')], n = Math.max(1, Math.floor(num($('acN').value)));
+      const v = sel.reduce((s, x) => s + num(x.dataset.valor), 0), vt = sel.reduce((s, x) => s + num(x.dataset.total), 0);
+      if ($('acValor').dataset.manual !== '1') $('acValor').value = sel.length ? (Math.round(v / n * 100) / 100).toFixed(2) : '';
+      $('acTotal').textContent = `${sel.length} parcela${sel.length === 1 ? '' : 's'} selecionada${sel.length === 1 ? '' : 's'}: ${brl(v)} (com multa ${brl(vt)}) · acordo: ${n}x de ${brl($('acValor').value)} = ${brl(n * num($('acValor').value))}`;
+    };
+    $('acForm').onchange = e => { if (e.target.id !== 'acValor') tot(); };
+    $('acN').oninput = tot;
+    $('acValor').oninput = () => { $('acValor').dataset.manual = '1'; tot(); };
+    tot();
+    $('acCancelar').onclick = () => { $('acFormBox').innerHTML = ''; $('acNovo').hidden = false; };
+    $('acForm').onsubmit = async e => {
+      e.preventDefault();
+      const er = $('acFErr'), titulos = [...document.querySelectorAll('#acForm input[name="acTit"]:checked')].map(x => x.value);
+      const body = { acao:'solicitar_acordo', codigo:f.codigo, titulos, parcelas:Math.floor(num($('acN').value)), valor_parcela:num($('acValor').value), primeiro_venc:$('acVenc').value, forma:$('acForma').value, detalhe:$('acObs').value.trim(), por:USER };
+      const m = !titulos.length ? 'Marque pelo menos uma parcela.' : !(body.parcelas >= 1 && body.parcelas <= 36) ? 'O número de parcelas vai de 1 a 36.' : !(body.valor_parcela > 0) ? 'Informe o valor de cada parcela.' : !body.primeiro_venc ? 'Informe o 1º vencimento.' : !body.detalhe ? 'Escreva como foi combinado (a liderança confere por aqui).' : '';
+      if (m) { er.textContent = m; er.hidden = false; return; }
+      await enviarAprov(body, er, [$('acEnviar'), $('acCancelar')], 'Acordo enviado para a liderança aprovar.');
+    };
+    $('acN').focus();
+  };
+}
 
 // formulário de contato (usado na ficha do cliente e no "Registrar contato" do topo)
 // opções do "Com quem falou": contatos do cliente (quem já atendeu primeiro) + cadastrar outra pessoa
@@ -1195,6 +1428,15 @@ async function processarArquivoSI(file){
   mostrarResultadoSI(r, file.name);
 }
 
+// grava parcelas pagas na aba Baixas_SI (ação importar_si) e aplica na hora; usada pelo SI e pela quitação de acordo
+async function gravarBaixas(baixas){
+  const resp = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'importar_si', importado_por: USER, baixas } });
+  const gravadas = Array.isArray(resp.baixas) && resp.baixas.length ? resp.baixas : baixas.map(x => ({ ...x, importado_em: nowStr(), importado_por: USER }));
+  const ids = new Set(gravadas.map(x => String(x.titulo_id)));
+  DATA.baixas_si = DATA.baixas_si.filter(x => !ids.has(x.titulo_id)).concat(gravadas.map(x => ({ ...x, titulo_id: String(x.titulo_id) })));
+  return aplicarBaixas();
+}
+
 function mostrarResultadoSI(r, nome){
   const res = $('siRes'), soma = (a, k) => a.reduce((s, x) => s + num(x.t[k]), 0);
   // agrupa por cliente e mostra o efeito na fila
@@ -1238,11 +1480,7 @@ function mostrarResultadoSI(r, nome){
     const baixas = r.pagos.map(x => ({ titulo_id: String(x.t.titulo_id), ref_doc: String(x.t.ref_doc || ''), codigo: x.t.codigo, cliente: x.t.cliente, vencimento: x.t.vencimento,
       valor: num(x.t.valor), status_si: x.status_si, data_pagamento: x.data_pagamento, valor_pago: x.valor_pago }));
     try {
-      const resp = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'importar_si', importado_por: USER, baixas } });
-      const gravadas = Array.isArray(resp.baixas) && resp.baixas.length ? resp.baixas : baixas.map(x => ({ ...x, importado_em: nowStr(), importado_por: USER }));
-      const ids = new Set(gravadas.map(x => String(x.titulo_id)));
-      DATA.baixas_si = DATA.baixas_si.filter(x => !ids.has(x.titulo_id)).concat(gravadas.map(x => ({ ...x, titulo_id: String(x.titulo_id) })));
-      const n = aplicarBaixas();
+      const n = await gravarBaixas(baixas);
       renderTudo();
       res.innerHTML = `<div class="alert-box ab-green"><b>Pronto:</b> ${baixas.length} parcela${baixas.length > 1 ? 's' : ''} baixada${baixas.length > 1 ? 's' : ''} pelo SI · ${saem} cliente${saem === 1 ? '' : 's'} saiu${saem === 1 ? '' : 'ram'} da fila · ${n} cliente${n === 1 ? '' : 's'} atualizado${n === 1 ? '' : 's'}. As outras operadoras veem ao atualizar a página; a planilha é acertada no próximo sync.</div>`;
       toast('Baixas do SI gravadas.');
@@ -1293,7 +1531,7 @@ $('gateForm').onsubmit = async e => {
 };
 $('gDemo').onclick = () => { USER = $('gUser').value || 'Lilian'; DEMO = true; TOKEN = null; DATA = demoData(); normalizar(); entrar(); };
 function entrar(){
-  $('gate').hidden = true; $('demoPill').hidden = !DEMO; $('userPill').textContent = USER;
+  $('gate').hidden = true; $('demoPill').hidden = !DEMO; $('userPill').textContent = USER + (ehLider() ? ' · liderança' : '');
   let r = ''; try { r = localStorage.getItem('cob_resp') ?? ''; } catch {}
   UI.resp = r === null ? '' : r;
   if (!r && (DATA.config.responsavel||[]).includes(USER)) UI.resp = USER;
@@ -1357,19 +1595,55 @@ function demoData(){
     if (cen === 'Pago após'){ reg(4,'Promessa de pagamento',{pd:add(h,-1), pv:val, fa:'Boleto', resumo:'Prometeu pagar no boleto atualizado.'}); f.status='Promessa de pagamento'; }
     fila.push(f);
   });
-  return { ok:true, hoje:H, gerado_em:H+'T06:30', fila, titulos, interacoes:inter, contatos, resumo:[],
+  // liderança (aba Aprovacoes): 1 acordo esperando aprovação, 1 aprovado com o último vencimento já passado (conferir) e 1 cliente 60+ parado
+  const aprovacoes = [], naFila = fila.filter(f => f.situacao === 'Na fila');
+  const abertosDe = cod => titulos.filter(t => t.codigo === cod && t.pago !== 'Sim').map(t => t.titulo_id).join(',');
+  const acd = (f, extra) => aprovacoes.push({ tipo:'Parcelamento', codigo:f.codigo, cliente:f.cliente, ciclo:f.data_entrada, dias_atraso:f.dias_atraso_max, valor_aberto:f.valor_aberto, solicitado_por:f.responsavel,
+    titulos:abertosDe(f.codigo), acordo_forma:'Cartão de crédito', decidido_por:'', decidido_em:'', comentario:'', concluido_por:'', concluido_em:'', ...extra });
+  const neg = naFila.find(f => f.status === 'Em negociação');
+  if (neg) acd(neg, { id:'ACD-demo-1', situacao:'Aguardando liderança', solicitado_em:add(h,-1)+'T11:20', acordo_parcelas:3, acordo_valor_parcela:+(neg.valor_aberto/3).toFixed(2), acordo_primeiro_venc:add(h,5), detalhe:'3x no cartão pelo link do SI, sem a multa.', atualizado_em:add(h,-1)+'T11:20' });
+  const sem = naFila.filter(f => f.status === 'Sem contato');
+  const apr = sem.find(f => num(f.dias_atraso_max) <= 60 && f.codigo !== fila[0].codigo);   // o 1º cliente (Alfa) fica livre para os outros testes/demonstração
+  if (apr) acd(apr, { id:'ACD-demo-2', situacao:'Aprovado', solicitado_em:add(h,-46)+'T10:00', acordo_parcelas:2, acordo_valor_parcela:+(apr.valor_aberto/2).toFixed(2), acordo_primeiro_venc:add(h,-40), acordo_forma:'Boleto', detalhe:'2 boletos novos gerados no SI.', decidido_por:'Laucilene', decidido_em:add(h,-45)+'T15:00', atualizado_em:add(h,-45)+'T15:00' });
+  const par = naFila.find(f => num(f.dias_atraso_max) > 60 && f !== neg && f !== apr);
+  if (par) aprovacoes.push({ id:'L60-'+par.codigo+'-'+par.data_entrada, tipo:'60+ dias', codigo:par.codigo, cliente:par.cliente, situacao:'Parar cobrança', ciclo:par.data_entrada, dias_atraso:par.dias_atraso_max, valor_aberto:par.valor_aberto,
+    decidido_por:'Ryane', decidido_em:add(h,-2)+'T09:40', comentario:'CS negociando renovação com desconto; não cobrar até 15/12.', atualizado_em:add(h,-2)+'T09:40' });
+  return { ok:true, hoje:H, gerado_em:H+'T06:30', perfil: CONFIG.LIDERANCA.includes(USER) ? 'lideranca' : 'operacao', aprovacoes, fila, titulos, interacoes:inter, contatos, resumo:[],
     config:{ responsavel:['Lilian','Karen'], canal:['WhatsApp','Telefone (55PBX)','Hyperflow','E-mail','Anotação interna'],
       motivo:['Sem retorno','Aguardando recebimento de clientes','Problemas financeiros','Cliente não quis informar','Esquecimento','Não recebeu boleto/NF','Problemas com o banco','Contato errado','Processo de cancelamento','Negociação com o CS','Considera cobrança indevida','Insatisfação com o serviço','Outro'],
       status:['Sem contato','Em negociação','Retorno agendado','Promessa de pagamento','Não cobrar – Saving CS','Cancelamento agendado'],
-      forma_acordo:['Boleto','Pix','Cartão de crédito','Parcelado','Transferência'], params:{ multa_dia:1, multa_pct_base:0.02, entrada_dias:4, entrada_dias_organico:6 } } };
+      forma_acordo:['Boleto','Pix','Cartão de crédito','Parcelado','Transferência'], params:{ multa_dia:1, multa_pct_base:0.02, entrada_dias:4, entrada_dias_organico:6, lideranca_dias:60 } } };
 }
 async function demoApi(path, opts){
   await new Promise(r => setTimeout(r, 250));
   if (path === CONFIG.ENDPOINT_DADOS) return DATA;
   const b = opts.body || {};
   if (b.acao === 'importar_si') { const now = nowStr(); return { ok:true, gravadas:(b.baixas||[]).length, baixas:(b.baixas||[]).map(x => ({ ...x, importado_em:now, importado_por:b.importado_por })) }; }
+  const lider = () => { if (DATA.perfil !== 'lideranca') throw new Error('so_lideranca'); };
+  if (b.acao === 'decidir_acordo') {
+    lider();
+    const a = DATA.aprovacoes.find(x => x.id === String(b.id)); if (!a) throw new Error('acordo_nao_encontrado');
+    if (!(({ 'Aguardando liderança':['Aprovado','Recusado'], 'Aprovado':['Quitado','Quebrado'] })[a.situacao] || []).includes(b.decisao)) throw new Error('transicao_invalida');
+    if ((b.decisao === 'Recusado' || b.decisao === 'Quebrado') && !b.comentario) throw new Error('informe_o_motivo');
+    const now = nowStr();
+    return { ok:true, aprovacao:{ ...a, situacao:b.decisao, atualizado_em:now, ...(b.decisao === 'Aprovado' || b.decisao === 'Recusado'
+      ? { decidido_por:b.por, decidido_em:now, comentario:b.comentario || '' } : { concluido_por:b.por, concluido_em:now, comentario:b.comentario || a.comentario }) } };
+  }
   const f = DATA.fila.find(x => x.codigo === String(b.codigo));
   if (!f) throw new Error('cliente_nao_encontrado');
+  if (b.acao === 'decidir_60') {
+    lider();
+    if (b.decisao === 'Parar cobrança' && !b.comentario) throw new Error('informe_o_motivo');
+    const now = nowStr();
+    return { ok:true, aprovacao:{ id:'L60-'+f.codigo+'-'+(f.data_entrada || 'sem-ciclo'), tipo:'60+ dias', codigo:f.codigo, cliente:f.cliente, situacao:b.decisao, ciclo:f.data_entrada || '', dias_atraso:f.dias_atraso_max, valor_aberto:f.valor_aberto, decidido_por:b.por, decidido_em:now, comentario:b.comentario || '', atualizado_em:now } };
+  }
+  if (b.acao === 'solicitar_acordo') {
+    if (DATA.aprovacoes.some(x => x.codigo === f.codigo && x.tipo === 'Parcelamento' && (x.situacao === 'Aguardando liderança' || x.situacao === 'Aprovado'))) throw new Error('acordo_ja_existe');
+    const now = nowStr();
+    return { ok:true, aprovacao:{ id:'ACD-'+Date.now(), tipo:'Parcelamento', codigo:f.codigo, cliente:f.cliente, situacao:'Aguardando liderança', ciclo:f.data_entrada || '', dias_atraso:f.dias_atraso_max, valor_aberto:f.valor_aberto,
+      solicitado_por:b.por, solicitado_em:now, titulos:(b.titulos || []).join(','), acordo_parcelas:b.parcelas, acordo_valor_parcela:b.valor_parcela, acordo_primeiro_venc:b.primeiro_venc, acordo_forma:b.forma, detalhe:b.detalhe,
+      decidido_por:'', decidido_em:'', comentario:'', concluido_por:'', concluido_em:'', atualizado_em:now } };
+  }
   if (b.acao === 'atribuir') { f.responsavel = b.responsavel; return { ok:true, fila:{ ...f } }; }
   if (b.acao === 'salvar_contato') {
     if (b.contato_id && !String(b.contato_id).startsWith('C-')) throw new Error('contato_nao_editavel');

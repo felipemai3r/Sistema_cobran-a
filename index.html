@@ -239,6 +239,15 @@ td.marco{white-space:normal;min-width:200px;max-width:280px}
 .ac-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-component-sm)}
 .ac-total{margin:0}
 
+/* 03/12: seletor Cobrança | Preventiva, baixa manual (modal) */
+.seg.seg-sm{flex:0 0 auto;min-height:var(--space-32)}
+.seg.seg-sm span{padding-inline:var(--space-component-md)}
+.mini td.acao{text-align:right}
+.mdl-scrim{position:fixed;inset:0;z-index:calc(var(--z-modal) + 1);display:grid;place-items:center;padding:var(--space-layout-xs);background:color-mix(in srgb,var(--color-surface-inverted) 40%,transparent);animation:fade-in var(--motion-duration-transition-enter) var(--motion-easing-enter)}
+.mdl{width:100%;max-width:480px;max-height:calc(100vh - var(--space-64));overflow-y:auto;display:grid;gap:var(--space-component-lg);padding:var(--space-layout-sm);background:var(--color-surface-base);border-radius:var(--shape-container-lg);box-shadow:var(--elevation-overlay-modal)}
+.mdl h2{margin:0;font-size:var(--type-heading-sm-size);font-weight:var(--type-heading-sm-weight);line-height:var(--type-heading-sm-line-height);letter-spacing:var(--type-heading-sm-tracking)}
+.mdl .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-component-sm)}
+
 footer{display:grid;gap:var(--space-component-xs);padding-block:var(--space-component-lg) 0}
 footer p{margin:0}
 
@@ -307,6 +316,10 @@ footer p{margin:0}
 <div class="bar">
   <div class="wrap">
     <div class="filters">
+      <div class="seg seg-sm" role="radiogroup" aria-label="Área" id="fArea">
+        <label><input type="radio" name="fArea" value="cobranca" checked><span>Cobrança</span></label>
+        <label><input type="radio" name="fArea" value="preventiva"><span>Preventiva</span></label>
+      </div>
       <input class="ctl search" data-size="sm" id="fBusca" type="search" placeholder="Buscar cliente, CNPJ, código ou contato (nome, e-mail, telefone)" aria-label="Buscar">
       <select class="ctl" data-size="sm" id="fResp" aria-label="Responsável"></select>
       <select class="ctl" data-size="sm" id="fFaixa" aria-label="Faixa de atraso"><option value="">Todas as faixas</option></select>
@@ -322,18 +335,19 @@ footer p{margin:0}
   <div class="cards" id="cards"></div>
   <div class="section-label"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg><span id="listTitle">Clientes</span></div>
   <div class="panel">
-    <div class="tbl-top"><div class="tbl-count" id="tblCount"></div><div class="sm">Menor atraso primeiro (é quem mais paga). Clique no cliente para ver parcelas, histórico e registrar contato.</div></div>
+    <div class="tbl-top"><div class="tbl-count" id="tblCount"></div><div class="sm" id="tblHint">Menor atraso primeiro (é quem mais paga). Clique no cliente para ver parcelas, histórico e registrar contato.</div></div>
     <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <div class="more" id="more" hidden><button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" id="btnMore" type="button"></button></div>
   </div>
   <footer class="sm">
     <p>Dados do SenseData atualizados pelo n8n às 06:30, 12:30 e 00:30 (seg a sáb). Multa por parcela: R$ 1,00 por dia de atraso + 2% × MAX(1, PISO(dias/30)).</p>
-    <p>Entram na fila os clientes com 4+ dias de atraso (pagadores orgânicos a partir de 6 dias). Marcos: D+3 bloqueio · D+20 aviso de contrato ativo · D+30 aviso de protesto · D+45 notificação formal · D+60 churn por inadimplência.</p>
+    <p><span id="ftEntrada">Entram na fila os clientes com 4+ dias de atraso (pagadores orgânicos a partir de 6 dias).</span> Marcos: D+3 bloqueio · D+20 aviso de contrato ativo · D+30 aviso de protesto · D+45 notificação formal · D+60 churn por inadimplência.</p>
   </footer>
 </main>
 
 <div class="scrim" id="scrim" hidden></div>
 <aside class="drawer" id="drawer" hidden aria-label="Painel lateral"></aside>
+<div class="mdl-scrim" id="mdl" hidden></div>
 <div class="toast" id="toast" hidden></div>
 
 <script>
@@ -353,7 +367,8 @@ const CONFIG = {
 /* ================= STATE ================= */
 let TOKEN = null, USER = '', DEMO = false;
 let DATA = null;                     // resposta do GET
-const UI = { tab: 'contato', resp: '', faixa: '', busca: '', sort: null, dir: 1, shown: CONFIG.PAGE_SIZE, open: null, modo: null };
+const UI = { tab: 'contato', resp: '', faixa: '', busca: '', sort: null, dir: 1, shown: CONFIG.PAGE_SIZE, open: null, modo: null,
+  area: 'cobranca', tabPrev: 'antes' };   // area: 'cobranca' | 'preventiva' (seletor do topo)
 
 /* ================= HELPERS ================= */
 const $ = id => document.getElementById(id);
@@ -403,19 +418,31 @@ function statusOf(f){
   const a = acordoDe(f.codigo); if (acordoCobre(f, a)) return a.situacao === 'Aprovado' ? 'Em acordo' : 'Acordo em aprovação';
   const st = f.status || 'Sem contato';
   if (st === 'Promessa de pagamento' && f.promessa_data && f.promessa_data < today()) return 'Promessa quebrada';
-  if (st === 'Retorno agendado' && f.retorno_em && String(f.retorno_em).slice(0,10) <= today()) return 'Retorno hoje';
+  // 03/12: "Retornar em" vale em qualquer situação (menos não cobrar / cancelamento): chegou o dia -> Retorno hoje
+  if (f.retorno_em && String(f.retorno_em).slice(0,10) <= today() && !SEM_RETORNO.includes(st)) return 'Retorno hoje';
   return st;
 }
+const SEM_RETORNO = ['Não cobrar – Saving CS', 'Cancelamento agendado'];
+// situações novas de 03/12 (entram na lista mesmo se a aba Config ainda não tiver)
+const STATUS_NOVOS = ['Cobrar – Saving CS', 'Parou de responder'];
+const MOTIVO_BAIXA_PADRAO = ['Pago fora do sistema', 'Pago e o Sense não baixou', 'Negociado pela liderança', 'Cobrança indevida', 'Outro'];
+const STATUS_PREV_PADRAO = ['Lembrete enviado', 'Confirmou pagamento no vencimento', 'Pediu postergação', 'Sem retorno', 'Retorno agendado', 'Contato errado'];
 // tom do Badge Arrow por situação
 const TAG = {
   'Sem contato':'accent','Em negociação':'warning','Retorno agendado':'neutral','Retorno hoje':'premium','Promessa de pagamento':'success',
   'Promessa quebrada':'error','Não cobrar – Saving CS':'inverted','Cancelamento agendado':'neutral','Aguardando':'neutral',
   'Pago após cobrança':'success','Pago sem cobrança':'success','Pago antes da fila (SI)':'neutral','Fora da fila':'neutral',
-  'Parado pela liderança':'inverted','Continuar cobrando':'success','Em acordo':'success','Acordo em aprovação':'warning'
+  'Parado pela liderança':'inverted','Continuar cobrando':'success','Em acordo':'success','Acordo em aprovação':'warning',
+  'Cobrar – Saving CS':'accent','Parou de responder':'warning',
+  // preventiva
+  'Lembrete enviado':'accent','Confirmou pagamento no vencimento':'success','Pediu postergação':'warning','Sem retorno':'neutral','Contato errado':'error','Sem contato preventivo':'neutral'
 };
-const STRIPE = { 'Promessa quebrada':'var(--color-feedback-error)', 'Retorno hoje':'var(--color-feedback-premium)', 'Sem contato':'var(--color-action-primary)', 'Em negociação':'var(--color-feedback-warning)', 'Promessa de pagamento':'var(--color-feedback-success)' };
-const badge = (txt, tone) => `<span class="arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="${tone || 'neutral'}">${esc(txt)}</span>`;
-const tag = s => badge(s, TAG[s]);
+// as duas situações novas usam o contorno do badge para não confundir com Sem contato / Em negociação
+const TAG_VAR = { 'Cobrar – Saving CS':'outline', 'Parou de responder':'outline' };
+const STRIPE = { 'Promessa quebrada':'var(--color-feedback-error)', 'Retorno hoje':'var(--color-feedback-premium)', 'Sem contato':'var(--color-action-primary)', 'Em negociação':'var(--color-feedback-warning)', 'Promessa de pagamento':'var(--color-feedback-success)',
+  'Cobrar – Saving CS':'var(--color-action-primary)', 'Parou de responder':'var(--color-feedback-warning)' };
+const badge = (txt, tone, variant) => `<span class="arrow-badge" data-size="sm" data-shape="pill" data-variant="${variant || 'soft'}" data-tone="${tone || 'neutral'}">${esc(txt)}</span>`;
+const tag = s => badge(s, TAG[s], TAG_VAR[s]);
 
 const TABS = [
   { id:'contato',   label:'Precisa de contato', test:s => s === 'Sem contato' },
@@ -431,10 +458,15 @@ const TABS = [
   { id:'pagos',     label:'Pagos',              test:s => s.startsWith('Pago') },
   { id:'todos',     label:'Todos em aberto',    test:s => !s.startsWith('Pago') && s !== 'Aguardando' && s !== 'Fora da fila' }
 ];
-const PRIO = { 'Promessa quebrada':0, 'Retorno hoje':1, 'Sem contato':2, 'Em negociação':3, 'Promessa de pagamento':4, 'Retorno agendado':5, 'Cancelamento agendado':6, 'Acordo em aprovação':6, 'Em acordo':6, 'Não cobrar – Saving CS':7, 'Parado pela liderança':7, 'Aguardando':8, 'Fora da fila':8, 'Pago após cobrança':9, 'Pago sem cobrança':9, 'Pago antes da fila (SI)':9 };
+const PRIO = { 'Promessa quebrada':0, 'Retorno hoje':1, 'Sem contato':2, 'Cobrar – Saving CS':2.5, 'Em negociação':3, 'Parou de responder':3.5, 'Promessa de pagamento':4, 'Retorno agendado':5, 'Cancelamento agendado':6, 'Acordo em aprovação':6, 'Em acordo':6, 'Não cobrar – Saving CS':7, 'Parado pela liderança':7, 'Aguardando':8, 'Fora da fila':8, 'Pago após cobrança':9, 'Pago sem cobrança':9, 'Pago antes da fila (SI)':9 };
 // régua (mesmos textos do sync): usada para recalcular o cliente quando uma baixa do SI tira só parte das parcelas
 const MARCOS = [[3,'Bloqueio da plataforma'],[20,'Aviso de contrato ativo (e-mail)'],[30,'Aviso prévio de protesto'],[45,'Notificação formal de protesto'],[60,'Churn por inadimplência (validar com CS)']];
-const faixaDe = d => d<=5?'1–5':d<=10?'6–10':d<=15?'11–15':d<=20?'16–20':d<=25?'21–25':d<=30?'26–30':d<=45?'31–45':d<=60?'46–60':'60+';
+// régua nova (01/12, §6.5): entrada em D+5; acima de 60 dias é com o Financeiro
+const FAIXAS = ['1–4','5–10','11–15','16–20','21–25','26–30','31–45','46–60','60+'];
+const faixaDe = d => d<=4?'1–4':d<=10?'5–10':d<=15?'11–15':d<=20?'16–20':d<=25?'21–25':d<=30?'26–30':d<=45?'31–45':d<=60?'46–60':'60+';
+const faixaTxt = x => x === '60+' ? '60+ · Financeiro' : (x || '');
+// faixa do cliente calculada pelos dias (assim o n8n antigo, com as faixas 1–5/6–10, aparece igual ao novo)
+const faixaFila = f => { const d = num(f.dias_atraso_max); return f.situacao === 'Pago' || d < 1 ? '' : faixaDe(d); };
 const marcoAt = d => { const m = MARCOS.filter(x => d >= x[0]).pop(); return m ? `D+${m[0]} · ${m[1]}` : ''; };
 const proxMarco = d => { const m = MARCOS.find(x => x[0] > d); if (!m) return ''; const n = m[0] - d; return `D+${m[0]} · ${m[1]} (em ${n} dia${n === 1 ? '' : 's'})`; };
 
@@ -514,7 +546,7 @@ async function carregar(manual){
     normalizar();
     $('metaUpd').textContent = 'atualizado às ' + hm(new Date()) + (DATA.gerado_em ? ' · sync ' + fmtDT(DATA.gerado_em) : '');
     montarFiltros(); renderTudo();
-    if (UI.open) abrir(UI.open, true);
+    if (UI.open) (UI.modo === 'prev' ? abrirPrev : abrir)(UI.open, true);
     if (manual) toast('Dados atualizados.');
   } catch (e) {
     if (e.message === 'nao_autorizado') { sair('A chave de acesso não foi aceita. Confira com o Felipe.'); return; }
@@ -524,11 +556,20 @@ async function carregar(manual){
 function normalizar(){
   DATA.fila = (DATA.fila || []).map(f => ({ ...f, codigo: String(f.codigo ?? '') }));
   DATA.titulos = (DATA.titulos || []).map(t => ({ ...t, codigo: String(t.codigo ?? '') }));
-  DATA.interacoes = (DATA.interacoes || []).map(i => ({ ...i, codigo: String(i.codigo ?? '') }));
+  // tipo_contato vazio (linhas antigas / n8n antigo) = Cobrança
+  DATA.interacoes = (DATA.interacoes || []).map(i => ({ ...i, codigo: String(i.codigo ?? ''), tipo_contato: i.tipo_contato === 'Preventiva' ? 'Preventiva' : 'Cobrança' }));
   DATA.baixas_si = (DATA.baixas_si || []).map(b => ({ ...b, titulo_id: String(b.titulo_id ?? '') })).filter(b => b.titulo_id);
   DATA.config = DATA.config || {};
   ['responsavel','canal','motivo','status','forma_acordo'].forEach(k => DATA.config[k] = DATA.config[k] || []);
   DATA.config.params = DATA.config.params || {};
+  // 03/12: listas novas com fallback (n8n antigo não manda)
+  STATUS_NOVOS.forEach(s => { if (!DATA.config.status.includes(s)) DATA.config.status.push(s); });
+  if (!Array.isArray(DATA.config.motivo_baixa) || !DATA.config.motivo_baixa.length) DATA.config.motivo_baixa = MOTIVO_BAIXA_PADRAO.slice();
+  if (!Array.isArray(DATA.config.status_preventivo) || !DATA.config.status_preventivo.length) DATA.config.status_preventivo = STATUS_PREV_PADRAO.slice();
+  // carteira preventiva (aba Carteira) e títulos a vencer (aba Titulos_AVencer): ausentes no n8n antigo
+  DATA.carteira = (Array.isArray(DATA.carteira) ? DATA.carteira : []).map(c => ({ ...c, codigo: String(c.codigo ?? '').trim(), cnpj: String(c.cnpj ?? '') })).filter(c => c.codigo);
+  DATA.a_vencer = (Array.isArray(DATA.a_vencer) ? DATA.a_vencer : []).map(t => ({ ...t, codigo: String(t.codigo ?? '').trim(), titulo_id: String(t.titulo_id ?? ''),
+    dias_para_vencer: t.dias_para_vencer === '' || t.dias_para_vencer == null ? daysBetween(today(), t.vencimento_util || t.vencimento) : num(t.dias_para_vencer) })).filter(t => t.codigo);
   DATA.contatos = (DATA.contatos || []).map(c => ({ ...c, contato_id: String(c.contato_id ?? ''), codigo: String(c.codigo ?? ''), telefone: String(c.telefone ?? ''), telefone2: String(c.telefone2 ?? '') })).filter(c => c.contato_id && c.codigo);
   DATA.aprovacoes = (DATA.aprovacoes || []).map(a => ({ ...a, id: String(a.id ?? ''), codigo: String(a.codigo ?? ''), titulos: String(a.titulos ?? '') })).filter(a => a.id);
   DATA.perfil = DATA.perfil === 'lideranca' ? 'lideranca' : 'operacao';
@@ -596,6 +637,8 @@ function indexarContatos(){
   });
 }
 const contatosDe = cod => CT_POR_COD.get(cod) || [];
+// cadastro de contato (ação salvar_contato): cliente da Fila ou da Carteira (o n8n antigo só aceita a Fila: cliente_nao_encontrado)
+const podeCadastrarCt = cod => DATA.fila.some(f => f.codigo === cod) || DATA.carteira.some(c => c.codigo === cod);
 // contato (já agrupado) que contém esse contato_id
 const grupoDe = (cod, id) => id ? contatosDe(cod).find(c => c.ids.includes(id)) : undefined;
 // contato que bate com a busca (nome/cargo/e-mail sem acento, ou parte do telefone com 4+ dígitos)
@@ -631,7 +674,8 @@ async function salvarContatoApi(f, c){
   indexarContatos();
   return novo;
 }
-const msgErroContato = err => ({ contato_sem_nome:'Informe o nome da pessoa.', contato_sem_telefone_ou_email:'Informe um telefone (com DDD) ou um e-mail.', email_invalido:'O e-mail não parece válido.',
+const msgErroContato = err => ({ contato_sem_nome:'Informe o nome da pessoa.',
+  cliente_nao_encontrado:'O cadastro de contato da carteira fica disponível após a atualização do n8n. Por enquanto, registre com "Não informado" e anote a pessoa no resumo.', contato_sem_telefone_ou_email:'Informe um telefone (com DDD) ou um e-mail.', email_invalido:'O e-mail não parece válido.',
   acao_invalida:'O n8n ainda não tem o cadastro de contatos (workflow 03 desatualizado). Avise o Felipe.',
   falha_ao_gravar_contato:'O n8n não conseguiu gravar na aba Contatos (' + (err.detalhe || 'sem detalhe') + '). Avise o Felipe.' })[err.message]
   || (err.message === 'resposta_vazia' || /HTTP 5/.test(err.message) ? 'O n8n não confirmou a gravação do contato (aba Contatos ou workflow 03 desatualizado). Avise o Felipe.' : 'Não foi possível salvar o contato (' + err.message + ').');
@@ -653,8 +697,9 @@ function contatosHTML(f){
       ${c._ult ? `<div class="sm">Último registro com essa pessoa: ${fmtDT(c._ult)}</div>` : ''}
     </li>`;
   };
-  return `<h3>Contatos ${badge(cts.length)} <button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" type="button" id="ctAdd"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar contato</button></h3>
-    ${cts.length ? `<ul class="ct-list">${vis.map(item).join('')}</ul>${resto > 0 ? `<div class="ct-mais"><button class="arrow-btn" data-variant="ghost" data-tone="accent" data-size="sm" type="button" id="ctMais" aria-expanded="${todos}">${todos ? 'Ver menos' : `Ver mais ${resto} contato${resto > 1 ? 's' : ''}`}</button></div>` : ''}` : `<div class="empty compact">Nenhum contato no Sense nem cadastrado pela cobrança. Use "Adicionar contato" quando descobrir com quem falar.</div>`}
+  const pode = podeCadastrarCt(f.codigo);
+  return `<h3>Contatos ${badge(cts.length)} ${pode ? `<button class="arrow-btn" data-variant="secondary" data-tone="neutral" data-size="sm" type="button" id="ctAdd"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar contato</button>` : ''}</h3>
+    ${cts.length ? `<ul class="ct-list">${vis.map(item).join('')}</ul>${resto > 0 ? `<div class="ct-mais"><button class="arrow-btn" data-variant="ghost" data-tone="accent" data-size="sm" type="button" id="ctMais" aria-expanded="${todos}">${todos ? 'Ver menos' : `Ver mais ${resto} contato${resto > 1 ? 's' : ''}`}</button></div>` : ''}` : `<div class="empty compact">${pode ? 'Nenhum contato no Sense nem cadastrado pela cobrança. Use "Adicionar contato" quando descobrir com quem falar.' : 'Nenhum contato do Sense para este cliente.'}</div>`}
     <form class="ct-form" id="ctForm" autocomplete="off" hidden>
       ${ctCamposHTML('ctN')}
       <div class="err full" id="ctErr" role="alert" hidden></div>
@@ -664,6 +709,7 @@ function contatosHTML(f){
 function ligarContatos(f){
   const box = $('ctBox'); if (!box) return;
   if ($('ctMais')) $('ctMais').onclick = () => { CT_ABERTO = CT_ABERTO === f.codigo ? null : f.codigo; box.innerHTML = contatosHTML(f); ligarContatos(f); $('ctMais')?.focus(); };
+  if (!$('ctAdd')) { ligarCopiar(box); return; }
   $('ctAdd').onclick = () => { $('ctForm').hidden = false; $('ctAdd').hidden = true; $('ctNNome').focus(); };
   $('ctCancel').onclick = () => { $('ctForm').hidden = true; $('ctAdd').hidden = false; $('ctErr').hidden = true; };
   $('ctForm').onsubmit = async e => {
@@ -733,7 +779,7 @@ function aplicarBaixas(){
     } else {
       const mais = abertos.reduce((a,b) => num(b.dias_atraso) > num(a.dias_atraso) ? b : a);
       const d = num(mais.dias_atraso), va = abertos.reduce((s,t) => s + num(t.valor), 0), mt = abertos.reduce((s,t) => s + num(t.multa_dias) + num(t.multa_pct_valor), 0);
-      const entrada = f.organico === 'Sim' ? num(p.entrada_dias_organico || 6) : num(p.entrada_dias || 4);
+      const entrada = f.organico === 'Sim' ? num(p.entrada_dias_organico || 5) : num(p.entrada_dias || 5);
       Object.assign(f, { qtd_titulos_abertos:abertos.length, valor_aberto:r2(va), multa_total:r2(mt), total_devido:r2(va + mt), venc_mais_antigo: mais.vencimento_util || mais.vencimento,
         dias_atraso_max:d, faixa:faixaDe(d), marco_atingido:marcoAt(d), proximo_marco:proxMarco(d), situacao: d >= entrada ? 'Na fila' : 'Aguardando' });
     }
@@ -746,8 +792,11 @@ function montarFiltros(){
   const resp = DATA.config.responsavel.length ? DATA.config.responsavel : [...new Set(DATA.fila.map(f => f.responsavel).filter(Boolean))];
   const sel = $('fResp'); const cur = UI.resp;
   sel.innerHTML = `<option value="">Todas as carteiras</option>` + resp.map(r => `<option ${r===cur?'selected':''}>${esc(r)}</option>`).join('');
-  const fx = ['1–5','6–10','11–15','16–20','21–25','26–30','31–45','46–60','60+'];
-  $('fFaixa').innerHTML = `<option value="">Todas as faixas</option>` + fx.map(x => `<option value="${x}" ${x===UI.faixa?'selected':''}>${x} dias</option>`).join('');
+  if (UI.faixa && !FAIXAS.includes(UI.faixa)) UI.faixa = '';
+  $('fFaixa').innerHTML = `<option value="">Todas as faixas</option>` + FAIXAS.map(x => `<option value="${x}" ${x===UI.faixa?'selected':''}>${x === '60+' ? '60+ dias · Financeiro' : x + ' dias'}</option>`).join('');
+  const p = DATA.config.params, e = num(p.entrada_dias) || 5, eo = num(p.entrada_dias_organico) || e;
+  $('ftEntrada').textContent = `Entram na fila os clientes com ${e}+ dias de atraso${eo !== e ? ` (pagadores orgânicos a partir de ${eo} dias)` : ''}.`;
+  areaUI();
 }
 // busca da barra: nome do cliente (sem acento), código, CNPJ (com ou sem pontuação) ou contato (nome, e-mail, telefone)
 function casaBusca(f, q){
@@ -759,13 +808,22 @@ function casaBusca(f, q){
 function base(){
   return DATA.fila.filter(f =>
     (!UI.resp || f.responsavel === UI.resp) &&
-    (!UI.faixa || f.faixa === UI.faixa) &&
+    (!UI.faixa || faixaFila(f) === UI.faixa) &&
     (!UI.busca || casaBusca(f, UI.busca))
   ).map(f => ({ ...f, _st: statusOf(f), _pend: pendLider(f) }));
 }
 
 /* ================= RENDER ================= */
-function renderTudo(){ renderTabs(); renderCards(); renderTabela(); }
+function renderTudo(){ if (UI.area === 'preventiva') { renderTabsPrev(); renderCardsPrev(); renderTabelaPrev(); return; } renderTabs(); renderCards(); renderTabela(); }
+// troca de área (Cobrança | Preventiva): o que muda na barra
+function areaUI(){
+  const prev = UI.area === 'preventiva';
+  $('fFaixa').hidden = prev;
+  document.querySelectorAll('#fArea input').forEach(r => r.checked = r.value === UI.area);
+  $('tblHint').textContent = prev
+    ? 'Clientes que costumam atrasar: lembrar antes do vencimento. Clique no cliente para ver títulos a vencer, contatos e registrar contato preventivo.'
+    : 'Menor atraso primeiro (é quem mais paga). Clique no cliente para ver parcelas, histórico e registrar contato.';
+}
 
 function renderTabs(){
   const b = base();
@@ -783,14 +841,16 @@ function renderCards(){
   const precisa = b.filter(f => f._st === 'Sem contato').length;
   const quebr = b.filter(f => f._st === 'Promessa quebrada');
   const retHoje = b.filter(f => f._st === 'Retorno hoje').length;
-  const promHoje = b.filter(f => f._st === 'Promessa de pagamento' && f.promessa_data === h);
+  // promessa no prazo (inclui quem está em "Retorno hoje" e tem promessa)
+  const emPromessa = f => f._st === 'Promessa de pagamento' || (f._st === 'Retorno hoje' && f.status === 'Promessa de pagamento');
+  const promHoje = b.filter(f => emPromessa(f) && f.promessa_data === h);
   const lim = ymd(new Date(parseD(h).getTime() + 10*864e5));
-  const prev10 = b.filter(f => f._st === 'Promessa de pagamento' && f.promessa_data >= h && f.promessa_data <= lim);
+  const prev10 = b.filter(f => emPromessa(f) && f.promessa_data >= h && f.promessa_data <= lim);
   const mes = h.slice(0,7);
   const pagosMes = b.filter(f => f.situacao === 'Pago' && String(f.data_pagamento).slice(0,7) === mes);
   const recCob = pagosMes.filter(f => f._st === 'Pago após cobrança'), recSem = pagosMes.filter(f => f._st === 'Pago sem cobrança');
   const sum = (a,k) => a.reduce((s,f) => s + num(f[k]), 0);
-  const contHoje = (DATA.interacoes||[]).filter(i => String(i.data_hora).slice(0,10) === h && (!UI.resp || i.responsavel === UI.resp));
+  const contHoje = (DATA.interacoes||[]).filter(i => i.tipo_contato !== 'Preventiva' && String(i.data_hora).slice(0,10) === h && (!UI.resp || i.responsavel === UI.resp));
   $('cards').innerHTML = `
     <div class="card hero"><div class="l">Na fila</div><div class="v num">${abertos.length}</div><div class="s">${brlK(valor)} em aberto</div></div>
     <div class="card accent"><div class="l">Precisa de contato</div><div class="v num">${precisa}</div><div class="s">sem nenhum registro no ciclo</div></div>
@@ -831,12 +891,13 @@ function renderTabela(){
   if (!rows.length){ body.innerHTML = `<tr><td colspan="${COLS.length}"><div class="empty">Nenhum cliente nesta situação com os filtros atuais.</div></td></tr>`; $('more').hidden = true; return; }
   const vis = rows.slice(0, UI.shown);
   body.innerHTML = vis.map(f => {
-    const pr = f.promessa_data ? `${fmtD(f.promessa_data)} · ${brlK(f.promessa_valor)}` : f.retorno_em ? `Retorno ${fmtDT(f.retorno_em)}` : '—';
+    const prom = f.promessa_data ? `${fmtD(f.promessa_data)} · ${brlK(f.promessa_valor)}` : '';
+    const pr = f._st === 'Retorno hoje' ? `Retorno ${fmtDT(f.retorno_em)}${prom ? ' · promessa ' + prom : ''}` : prom || (f.retorno_em ? `Retorno ${fmtDT(f.retorno_em)}` : '—');
     return `<tr data-cod="${esc(f.codigo)}" class="${UI.open===f.codigo?'sel':''}">
       <td><div class="cli"><span class="stripe" style="--_stripe:${STRIPE[f._st]||'var(--color-border-default)'}"></span><div class="cli-t"><span class="nm" title="${esc(f.cliente)}">${esc(f.cliente)}</span><span class="sm">${esc(f.codigo)} · ${esc(f.cnpj)}${f.organico==='Sim'?' · orgânico':''}</span></div></div></td>
       <td>${tag(f._st)}${f._pend.length ? ' ' + badge(f._pend[0], 'premium') : ''}</td>
       <td>${esc(f.responsavel||'—')}</td>
-      <td class="r">${f.situacao === 'Pago' ? (diasPagto(f) === null ? '—' : `<b>${diasPagto(f)}d</b> <span class="sm">ao pagar</span>`) : `<b>${num(f.dias_atraso_max)}d</b> <span class="sm">${esc(f.faixa||'')}</span>`}</td>
+      <td class="r">${f.situacao === 'Pago' ? (diasPagto(f) === null ? '—' : `<b>${diasPagto(f)}d</b> <span class="sm">ao pagar</span>`) : `<b>${num(f.dias_atraso_max)}d</b> <span class="sm">${esc(faixaTxt(faixaFila(f) || f.faixa))}</span>`}</td>
       <td class="r">${num(f.qtd_titulos_abertos)}</td>
       <td class="r">${f.situacao==='Pago' ? brl(f.valor_recuperado) : brl(f.valor_aberto)}</td>
       <td class="r">${f.situacao==='Pago' ? '—' : brl(f.total_devido)}</td>
@@ -864,9 +925,12 @@ function abrir(cod, keepForm){
   const pagos = DATA.titulos.filter(t => t.codigo === cod && t.pago === 'Sim');
   const hist = DATA.interacoes.filter(i => i.codigo === cod).sort((a,b) => String(b.data_hora).localeCompare(String(a.data_hora)));
   const tot = k => tit.reduce((s,t) => s + num(t[k]), 0);
+  const lider = ehLider();   // "Marcar como pago" só aparece para a liderança
   const alerts = [];
   if (f._st === 'Promessa quebrada') alerts.push(`<div class="alert-box ab-red"><b>Promessa quebrada:</b> prometeu ${brl(f.promessa_valor)} para ${fmtD(f.promessa_data)} e ainda não pagou.</div>`);
   if (f._st === 'Retorno hoje') alerts.push(`<div class="alert-box ab-orange"><b>Retorno agendado:</b> ${fmtDT(f.retorno_em)}.</div>`);
+  const promAtiva = f._st === 'Retorno hoje' && f.status === 'Promessa de pagamento' && f.promessa_data;
+  if (promAtiva) alerts.push(`<div class="alert-box ab-green"><b>Promessa de pagamento:</b> ${brl(f.promessa_valor)} até ${fmtD(f.promessa_data)}.</div>`);
   if (f.status === 'Não cobrar – Saving CS' || f.nao_cobrar_motivo) alerts.push(`<div class="alert-box ab-dark"><b>Não cobrar:</b> ${esc(f.nao_cobrar_motivo || 'cliente em saving pelo CS')}</div>`);
   if (f._st === 'Parado pela liderança') { const d = dec60(f); alerts.push(`<div class="alert-box ab-dark"><b>Cobrança parada pela liderança</b> (${esc(d.decidido_por || '—')}, ${fmtDT(d.decidido_em)})${d.comentario ? ': ' + esc(d.comentario) : ''}</div>`); }
   if (pendLider(f).includes('Decidir 60+ dias')) alerts.push(`<div class="alert-box ab-orange"><b>${num(f.dias_atraso_max)} dias de atraso:</b> a liderança decide se a cobrança continua. Até a decisão, siga a régua normal.</div>`);
@@ -888,7 +952,7 @@ function abrir(cod, keepForm){
     <div class="dr-head">
       <div class="ttl">
         <h2>${esc(f.cliente)}</h2>
-        <div class="dr-meta"><span>Código ${esc(f.codigo)}</span><span>·</span><span>CNPJ ${esc(fmtCNPJ(f.cnpj))}</span><button class="copy" type="button" data-copy="${esc(f.cnpj)}">copiar</button>${tag(f._st)}</div>
+        <div class="dr-meta"><span>Código ${esc(f.codigo)}</span><span>·</span><span>CNPJ ${esc(fmtCNPJ(f.cnpj))}</span><button class="copy" type="button" data-copy="${esc(f.cnpj)}">copiar</button>${tag(f._st)}${promAtiva ? badge(`Promessa ${fmtD(f.promessa_data)} · ${brlK(f.promessa_valor)}`, 'success') : ''}</div>
       </div>
       ${btnFechar()}
     </div>
@@ -901,7 +965,7 @@ function abrir(cod, keepForm){
           <div><div class="k">Total com multa</div><div class="vv num danger">${brl(f.total_devido)}</div></div>
           ${f.situacao === 'Pago'
             ? `<div><div class="k">Pagou com</div><div class="vv num">${dp === null ? '—' : dp + ' dias de atraso'}</div></div>`
-            : `<div><div class="k">Maior atraso</div><div class="vv num">${num(f.dias_atraso_max)} dias · ${esc(f.faixa||'')}</div></div>`}
+            : `<div><div class="k">Maior atraso</div><div class="vv num">${num(f.dias_atraso_max)} dias · ${esc(faixaTxt(faixaFila(f) || f.faixa))}</div></div>`}
           <div><div class="k">Entrou no ciclo</div><div class="vv">${fmtD(f.data_entrada)}</div></div>
           <div><div class="k">CS</div><div class="vv" title="${esc(f.cs)}">${esc(f.cs||'—')}</div></div>
           <div><div class="k">Vendedor</div><div class="vv" title="${esc(f.vendedor)}">${esc(f.vendedor||'—')}</div></div>
@@ -917,11 +981,12 @@ function abrir(cod, keepForm){
 
       <div class="dr-sec">
         <h3>Parcelas em aberto ${badge(tit.length)}</h3>
-        ${tit.length ? `<div class="mini-wrap"><table class="mini"><thead><tr><th>Vencimento</th><th class="r">Dias</th><th class="r">Valor</th><th class="r">Multa R$1/dia</th><th class="r">Multa %</th><th class="r">Total</th></tr></thead><tbody>
-          ${tit.map(t => `<tr><td>${fmtD(t.vencimento)}${t.vencimento_util && t.vencimento_util !== t.vencimento ? ` <span class="sm">(útil ${fmtD(t.vencimento_util)})</span>` : ''}</td><td class="r">${num(t.dias_atraso)}</td><td class="r">${brl(t.valor)}</td><td class="r">${brl(t.multa_dias)}</td><td class="r">${pct(t.multa_pct)} · ${brl(t.multa_pct_valor)}</td><td class="r"><b>${brl(t.total_devido)}</b></td></tr>`).join('')}
-          </tbody><tfoot><tr><td>Total</td><td></td><td class="r">${brl(tot('valor'))}</td><td class="r">${brl(tot('multa_dias'))}</td><td class="r">${brl(tot('multa_pct_valor'))}</td><td class="r">${brl(tot('total_devido'))}</td></tr></tfoot></table></div>`
+        ${tit.length ? `<div class="mini-wrap"><table class="mini"><thead><tr><th>Vencimento</th><th class="r">Dias</th><th class="r">Valor</th><th class="r">Multa R$1/dia</th><th class="r">Multa %</th><th class="r">Total</th>${lider ? '<th></th>' : ''}</tr></thead><tbody>
+          ${tit.map(t => `<tr><td>${fmtD(t.vencimento)}${t.vencimento_util && t.vencimento_util !== t.vencimento ? ` <span class="sm">(útil ${fmtD(t.vencimento_util)})</span>` : ''}</td><td class="r">${num(t.dias_atraso)}</td><td class="r">${brl(t.valor)}</td><td class="r">${brl(t.multa_dias)}</td><td class="r">${pct(t.multa_pct)} · ${brl(t.multa_pct_valor)}</td><td class="r"><b>${brl(t.total_devido)}</b></td>${lider ? `<td class="acao"><button class="arrow-btn" data-variant="secondary" data-tone="accent" data-size="sm" type="button" data-baixa="${esc(t.titulo_id)}">Marcar como pago</button></td>` : ''}</tr>`).join('')}
+          </tbody><tfoot><tr><td>Total</td><td></td><td class="r">${brl(tot('valor'))}</td><td class="r">${brl(tot('multa_dias'))}</td><td class="r">${brl(tot('multa_pct_valor'))}</td><td class="r">${brl(tot('total_devido'))}</td>${lider ? '<td></td>' : ''}</tr></tfoot></table></div>`
         : `<div class="empty compact">Nenhuma parcela em aberto.</div>`}
-        ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)}, ${num(t.dias_atraso)}d de atraso${String(t.status_sense).startsWith('Baixa SI') ? ', baixa pelo SI' : ''})`).join(' · ')}</p>` : ''}
+        ${pagos.length ? `<p class="sm note">Pagas recentemente: ${pagos.map(t => { const bm = baixaManualDe(t.titulo_id);
+          return `${fmtD(t.vencimento)} (pago ${fmtD(t.data_pagamento)}, ${num(t.dias_atraso)}d de atraso${bm ? `, <b>baixa manual</b> por ${esc(bm.importado_por || '—')} em ${fmtDT(bm.importado_em)}${bm.motivo ? ': ' + esc(bm.motivo) : ''}` : String(t.status_sense).startsWith('Baixa SI') ? ', baixa pelo SI' : ''})`; }).join(' · ')}</p>` : ''}
       </div>
 
       ${acordoHTML(f)}
@@ -931,21 +996,25 @@ function abrir(cod, keepForm){
         ${formHTML(f)}
       </div>
 
-      <div class="dr-sec">
-        <h3>Histórico ${badge(hist.length)}</h3>
-        ${hist.length ? `<div class="timeline">${hist.map(i => `<div class="tl ${i.sucesso==='Sim'?'ok':'no'}">
-            <div class="h">${fmtDT(i.data_hora)} · ${esc(i.responsavel)} · ${esc(i.canal)} · ${esc(i.iniciado_por)}${i.sucesso ? ' · ' + (i.sucesso==='Sim'?'falou com o cliente':'sem sucesso') : ''}</div>
-            ${i.contato_nome ? `<div class="sm">${i.sucesso === 'Não' ? 'Tentou' : 'Falou com'} <b>${esc(i.contato_nome)}</b>${i.contato_meio ? ' · ' + esc(/@/.test(i.contato_meio) ? i.contato_meio : fmtFone(i.contato_meio)) : ''}</div>` : ''}
-            <div class="b">${tag(i.status_definido || '—')}${i.motivo_atraso ? badge(i.motivo_atraso) : ''}${i.promessa_data ? badge(`Promessa ${fmtD(i.promessa_data)} · ${brl(i.promessa_valor)}${i.forma_acordo ? ' · ' + i.forma_acordo : ''}`, 'success') : ''}${i.retorno_em ? badge(`Retorno ${fmtDT(i.retorno_em)}`, 'premium') : ''}</div>
-            ${i.resumo ? `<div class="txt">${esc(i.resumo)}</div>` : ''}
-          </div>`).join('')}</div>` : `<div class="empty compact">Nenhum contato registrado.</div>`}
-      </div>
+      <div class="dr-sec">${histHTML(hist, false)}</div>
     </div>`;
   mostrarDrawer('Detalhes do cliente');
   document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.cod === cod));
   ligarFicha(f); ligarContatos(f); ligarForm(f); ligarLider(f);
+  $('drawer').querySelectorAll('[data-baixa]').forEach(b => b.onclick = () => abrirBaixa(b.dataset.baixa));
 }
-function fechar(){ $('drawer').hidden = true; $('scrim').hidden = true; UI.open = null; UI.modo = null; document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel')); }
+// histórico de interações; tipoSempre = mostra o selo Cobrança/Preventiva em todas (ficha da carteira); senão só nas preventivas
+function histHTML(hist, tipoSempre){
+  return `<h3>Histórico ${badge(hist.length)}</h3>
+    ${hist.length ? `<div class="timeline">${hist.map(i => { const prev = i.tipo_contato === 'Preventiva', manual = /^Baixa manual/.test(String(i.resumo || ''));
+      return `<div class="tl ${i.sucesso==='Sim'?'ok':'no'}">
+        <div class="h">${fmtDT(i.data_hora)} · ${esc(i.responsavel)} · ${esc(i.canal)} · ${esc(i.iniciado_por)}${i.sucesso ? ' · ' + (manual ? 'liderança' : i.sucesso==='Sim'?'falou com o cliente':'sem sucesso') : ''}</div>
+        ${i.contato_nome ? `<div class="sm">${i.sucesso === 'Não' ? 'Tentou' : 'Falou com'} <b>${esc(i.contato_nome)}</b>${i.contato_meio ? ' · ' + esc(/@/.test(i.contato_meio) ? i.contato_meio : fmtFone(i.contato_meio)) : ''}</div>` : ''}
+        <div class="b">${prev || tipoSempre ? badge(prev ? 'Preventiva' : 'Cobrança', prev ? 'accent' : 'neutral', 'outline') : ''}${manual ? badge('Baixa manual', 'inverted') : ''}${tag(i.status_definido || '—')}${i.motivo_atraso ? badge(i.motivo_atraso) : ''}${i.promessa_data ? badge(`Promessa ${fmtD(i.promessa_data)} · ${brl(i.promessa_valor)}${i.forma_acordo ? ' · ' + i.forma_acordo : ''}`, 'success') : ''}${i.retorno_em ? badge(`Retorno ${fmtDT(i.retorno_em)}`, 'premium') : ''}</div>
+        ${i.resumo ? `<div class="txt">${esc(i.resumo)}</div>` : ''}
+      </div>`; }).join('')}</div>` : `<div class="empty compact">Nenhum contato registrado.</div>`}`;
+}
+function fechar(){ fecharModal(); $('drawer').hidden = true; $('scrim').hidden = true; UI.open = null; UI.modo = null; document.querySelectorAll('#tbl tbody tr.sel').forEach(tr => tr.classList.remove('sel')); }
 
 /* ---------- ficha: decisão 60+ e acordo parcelado ---------- */
 const btn = (id, txt, variant, tone) => `<button class="arrow-btn" data-variant="${variant || 'primary'}" data-tone="${tone || 'accent'}" data-size="md" type="button" id="${id}">${txt}</button>`;
@@ -1108,8 +1177,11 @@ function ctOpcoes(f, cur){
     cur = ult ? ult.contato_id : ''; }
   const sel = grupoDe(f.codigo, cur);
   return `<option value="">Não informado</option>` + cts.map(c => `<option value="${esc(c.contato_id)}" ${c === sel ? 'selected' : ''}>${esc(ctResumo(c))}${c._ok ? ` (atendeu ${c._ok}x)` : ''}</option>`).join('')
-    + `<option value="__novo" ${cur === '__novo' ? 'selected' : ''}>+ Outra pessoa (cadastrar contato novo)</option>`;
+    + (podeCadastrarCt(f.codigo) ? `<option value="__novo" ${cur === '__novo' ? 'selected' : ''}>+ Outra pessoa (cadastrar contato novo)</option>` : '');
 }
+// "Retornar em" já preenchido só se o retorno ainda está por vir (depois de hoje); o de hoje/atrasado é o que está sendo feito agora
+const retornoFuturo = v => { const s = String(v || '').slice(0, 16); return s && s.slice(0, 10) > today() ? s : ''; };
+const ehDataHora = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) && !!parseD(v);
 function formHTML(f){
   const opt = (arr, cur) => arr.map(x => `<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
   return `<form class="form" id="frm" autocomplete="off">
@@ -1129,7 +1201,7 @@ function formHTML(f){
           <div class="field" data-when="Promessa de pagamento"><label class="arrow-label" for="fPData">Data prometida</label><input class="ctl" id="fPData" type="date" value="${esc(f.promessa_data||'')}"></div>
           <div class="field" data-when="Promessa de pagamento"><label class="arrow-label" for="fPValor">Valor prometido (R$)</label><input class="ctl num" id="fPValor" type="number" step="0.01" min="0" value="${esc(f.promessa_valor || (f.total_devido ? num(f.total_devido).toFixed(2) : ''))}"></div>
           <div class="field" data-when="Promessa de pagamento"><label class="arrow-label" for="fForma">Forma do acordo</label><select class="ctl" id="fForma"><option value="">—</option>${opt(DATA.config.forma_acordo, '')}</select></div>
-          <div class="field" data-when="Retorno agendado"><label class="arrow-label" for="fRet">Retornar em</label><input class="ctl" id="fRet" type="datetime-local" value="${esc(String(f.retorno_em||'').slice(0,16))}"></div>
+          <div class="field"><label class="arrow-label" for="fRet">Retornar em <span class="muted" id="fRetHint">(opcional)</span></label><input class="ctl" id="fRet" type="datetime-local" value="${esc(retornoFuturo(f.retorno_em))}"></div>
           <div class="field full" data-when="Não cobrar – Saving CS"><label class="arrow-label" for="fNC">Quem pediu para não cobrar e até quando</label><input class="ctl" id="fNC" value="${esc(f.nao_cobrar_motivo||'')}" placeholder="Ex.: CS Ana – em saving até 10/12"></div>
           <div class="field full"><label class="arrow-label" for="fRes">Resumo do contato</label><textarea class="ctl" id="fRes" placeholder="O que foi conversado, com quem, próximos passos"></textarea></div>
           <div class="field full"><label class="arrow-label" for="fObs">Observação fixa do cliente <span class="muted">(opcional, substitui a atual)</span></label><input class="ctl" id="fObs" value="" placeholder="${esc(f.observacao || 'Ex.: falar com Juliana do financeiro (11) 9…')}"></div>
@@ -1147,18 +1219,23 @@ function ligarFicha(f){
   };
 }
 
-function ligarForm(f){
-  const sync = () => { const st = $('fSt').value; document.querySelectorAll('#frm [data-when]').forEach(el => el.hidden = el.dataset.when !== st); };
-  $('fSt').onchange = sync; sync();
-  $('fSuc').onchange = () => { $('fSucTxt').textContent = $('fSuc').checked ? 'Sim' : 'Não'; };
+// "Com quem falou": mostra telefone/e-mail do escolhido e abre os campos de contato novo (registro de cobrança e preventivo)
+function ligarCtSel(f){
   const ctInfo = () => {
     const v = $('fCt').value, c = grupoDe(f.codigo, v);
-    $('fCtNovo').hidden = v !== '__novo';
+    if ($('fCtNovo')) $('fCtNovo').hidden = v !== '__novo';
     const wa = c && c.fones.map(waLink).find(Boolean);
     $('fCtInfo').innerHTML = !c ? '' : [...c.fones.map(t => `<span class="num">${esc(fmtFone(t))}</span>`), wa && `<a class="lnk" href="${wa}" target="_blank" rel="noopener">abrir WhatsApp</a>`, ...c.emails.map(e => `<span>${esc(e)}</span>`)].filter(Boolean).join('');
   };
   $('fCt').onchange = () => { ctInfo(); if ($('fCt').value === '__novo') $('fCtNNome').focus(); };
   ctInfo();
+  $('fSuc').onchange = () => { $('fSucTxt').textContent = $('fSuc').checked ? 'Sim' : 'Não'; };
+}
+function ligarForm(f){
+  const sync = () => { const st = $('fSt').value; document.querySelectorAll('#frm [data-when]').forEach(el => el.hidden = el.dataset.when !== st);
+    $('fRetHint').textContent = st === 'Retorno agendado' ? '(obrigatório)' : '(opcional)'; };
+  $('fSt').onchange = sync; sync();
+  ligarCtSel(f);
   $('frm').onsubmit = async e => {
     e.preventDefault();
     const st = $('fSt').value, er = $('frmErr'); er.hidden = true;
@@ -1170,13 +1247,16 @@ function ligarForm(f){
       promessa_data: st==='Promessa de pagamento' ? $('fPData').value : '',
       promessa_valor: st==='Promessa de pagamento' ? num($('fPValor').value) : '',
       forma_acordo: st==='Promessa de pagamento' ? $('fForma').value : '',
-      retorno_em: st==='Retorno agendado' ? $('fRet').value : '',
+      retorno_em: $('fRet').value,   // 03/12: qualquer situação (obrigatório só em Retorno agendado)
       nao_cobrar_motivo: st==='Não cobrar – Saving CS' ? $('fNC').value.trim() : (f.status==='Não cobrar – Saving CS' ? '' : (f.nao_cobrar_motivo||'')),
       observacao: $('fObs').value.trim() ? $('fObs').value.trim() : null
     };
     if (st==='Promessa de pagamento' && (!body.promessa_data || !body.promessa_valor)) { er.textContent = 'Informe a data e o valor prometidos.'; er.hidden = false; return; }
     if (st==='Promessa de pagamento' && body.promessa_data < today()) { er.textContent = 'A data prometida não pode estar no passado.'; er.hidden = false; return; }
+    // anotação interna não "consome" o retorno que já estava agendado
+    if (!body.retorno_em && body.canal === 'Anotação interna' && f.retorno_em) body.retorno_em = String(f.retorno_em).slice(0, 16);
     if (st==='Retorno agendado' && !body.retorno_em) { er.textContent = 'Informe quando retornar.'; er.hidden = false; return; }
+    if (body.retorno_em && !ehDataHora(body.retorno_em)) { er.textContent = 'Informe dia e hora do retorno.'; er.hidden = false; return; }
     if (st==='Não cobrar – Saving CS' && !body.nao_cobrar_motivo) { er.textContent = 'Informe quem pediu para não cobrar.'; er.hidden = false; return; }
     if (!body.resumo && body.canal !== 'Anotação interna') { er.textContent = 'Escreva um resumo curto do contato.'; er.hidden = false; return; }
     const b = $('btnSalvar'); b.disabled = true; b.textContent = 'Salvando…';
@@ -1200,6 +1280,287 @@ function ligarForm(f){
   };
 }
 function aplicarFila(row){ if (!row) return; row = { ...row, codigo:String(row.codigo) }; const i = DATA.fila.findIndex(f => f.codigo === row.codigo); if (i >= 0) DATA.fila[i] = { ...DATA.fila[i], ...row }; }
+
+/* ================= BAIXA MANUAL (só liderança, §6.3) =================
+   A liderança marca um título em aberto como pago (pago fora do sistema, Sense não baixou…).
+   O n8n grava em Baixas_SI (status_si "Baixa manual (liderança)") + uma anotação interna no histórico;
+   a página aplica a baixa na hora, como no "Conferir pagos no SI". */
+const isBaixaManual = b => /^Baixa manual/i.test(String(b?.status_si || ''));
+const baixaManualDe = id => DATA.baixas_si.find(b => b.titulo_id === String(id) && isBaixaManual(b));
+function fecharModal(){ const m = $('mdl'); if (!m || m.hidden) return false; m.hidden = true; m.innerHTML = ''; return true; }
+const msgErroBaixa = err => ({
+  so_lideranca: 'Só a liderança dá baixa manual. Saia e entre com a chave da liderança.',
+  titulo_nao_encontrado: 'Esse título não está mais na planilha. Clique em Atualizar dados.',
+  titulo_ja_pago: 'Esse título já está pago ou já tem baixa. Clique em Atualizar dados.',
+  data_pagamento_invalida: 'Informe a data do pagamento (hoje ou antes).',
+  informe_o_motivo: 'Escolha o motivo da baixa.',
+  informe_o_detalhe: 'Explique o motivo (obrigatório quando é "Outro").',
+  acao_invalida: 'O n8n ainda não tem a baixa manual (workflow 03 desatualizado). Nada foi gravado; avise o Felipe.',
+  falha_ao_gravar_baixas: 'O n8n não conseguiu gravar na aba Baixas_SI (' + (err.detalhe || 'sem detalhe') + '). Nada foi baixado; avise o Felipe.'
+}[err.message] || (err.message === 'resposta_vazia' || /HTTP 5/.test(err.message) ? 'O n8n não confirmou a baixa. Clique em Atualizar dados antes de tentar de novo e, se continuar, avise o Felipe.' : 'Não foi possível dar a baixa (' + err.message + '). Tente de novo.'));
+function abrirBaixa(tituloId){
+  const t = DATA.titulos.find(x => String(x.titulo_id) === String(tituloId)); if (!t || !ehLider()) return;
+  const hoje = today(), m = $('mdl');
+  m.innerHTML = `<div class="mdl" role="dialog" aria-modal="true" aria-labelledby="bxTit">
+    <div><h2 id="bxTit">Marcar boleto como pago</h2>
+      <p class="sm note">${esc(t.cliente)} · Cód. ${esc(t.codigo)}</p></div>
+    <div class="kv">
+      <div><div class="k">Boleto / documento</div><div class="vv">${esc(t.ref_doc || '—')}</div></div>
+      <div><div class="k">Vencimento</div><div class="vv">${fmtD(t.vencimento)}</div></div>
+      <div><div class="k">Valor</div><div class="vv num">${brl(t.valor)}</div></div>
+    </div>
+    <form class="form" id="bxForm" autocomplete="off">
+      <div class="field"><label class="arrow-label" for="bxData">Data do pagamento</label><input class="ctl" id="bxData" type="date" max="${esc(hoje)}" value="${esc(hoje)}"></div>
+      <div class="field"><label class="arrow-label" for="bxMot">Motivo</label><select class="ctl" id="bxMot"><option value="">Selecione…</option>${DATA.config.motivo_baixa.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+      <div class="field full" id="bxDetBox" hidden><label class="arrow-label" for="bxDet">Explique o motivo</label><textarea class="ctl" id="bxDet" placeholder="Ex.: pago por depósito direto na conta, comprovante com o financeiro"></textarea></div>
+      <div class="alert-box ab-orange full">A baixa vale para todas na hora: o título sai da cobrança e, se era o último, o cliente sai da fila. Fica registrado no histórico com seu nome e o motivo.</div>
+      <div class="err full" id="bxErr" role="alert" hidden></div>
+      <div class="full acts">${btn('bxCancelar', 'Cancelar', 'secondary', 'neutral')}<button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="md" type="submit" id="bxOk">Confirmar: marcar como pago</button></div>
+    </form></div>`;
+  m.hidden = false;
+  m.onclick = e => { if (e.target === m) fecharModal(); };
+  $('bxCancelar').onclick = fecharModal;
+  $('bxMot').onchange = () => { $('bxDetBox').hidden = $('bxMot').value !== 'Outro'; };
+  $('bxForm').onsubmit = async e => {
+    e.preventDefault();
+    const er = $('bxErr'), data = $('bxData').value, motivo = $('bxMot').value, detalhe = $('bxDet').value.trim(); er.hidden = true;
+    const falha = m => { er.textContent = m; er.hidden = false; };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !parseD(data)) return falha('Informe a data do pagamento.');
+    if (data > today()) return falha('A data do pagamento não pode ser depois de hoje.');
+    if (!motivo) return falha('Escolha o motivo da baixa.');
+    if (motivo === 'Outro' && !detalhe) return falha('Explique o motivo (obrigatório quando é "Outro").');
+    const b = $('bxOk'); b.disabled = true; b.textContent = 'Gravando…';
+    try {
+      const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body:{ acao:'baixa_manual', titulo_id:String(t.titulo_id), data_pagamento:data, motivo, detalhe: motivo === 'Outro' ? detalhe : '', por:USER } });
+      const bx = r.baixa || { titulo_id:String(t.titulo_id), ref_doc:String(t.ref_doc || ''), codigo:t.codigo, cliente:t.cliente, vencimento:t.vencimento, valor:num(t.valor), status_si:'Baixa manual (liderança)', data_pagamento:data, valor_pago:num(t.valor), importado_em:nowStr(), importado_por:USER, motivo: motivo + (detalhe ? ' – ' + detalhe : '') };
+      DATA.baixas_si = DATA.baixas_si.filter(x => x.titulo_id !== String(bx.titulo_id)).concat({ ...bx, titulo_id:String(bx.titulo_id) });
+      aplicarBaixas();
+      if (r.interacao) { DATA.interacoes.push({ ...r.interacao, codigo:String(r.interacao.codigo), tipo_contato:'Cobrança' }); indexarContatos(); }
+      fecharModal();
+      const f = DATA.fila.find(x => x.codigo === t.codigo);
+      toast('Baixa manual gravada' + (f && f.situacao === 'Pago' ? ': cliente quitado, saiu da fila.' : '.'));
+      renderTudo(); if (UI.open === t.codigo && UI.modo === 'cliente') abrir(t.codigo);
+    } catch (err) { falha(msgErroBaixa(err)); b.disabled = false; b.textContent = 'Confirmar: marcar como pago'; }
+  };
+  $('bxData').focus();
+}
+
+/* ================= PREVENTIVA (§6.4) =================
+   Carteira = clientes que costumam atrasar (aba Carteira, gerada pela análise).
+   a_vencer = títulos do Sense que vencem nos próximos dias (aba Titulos_AVencer, sync 01).
+   "Antes do vencimento": quem vence em até param:preventiva_janela_dias (5) e ainda não está Na fila. */
+const PTABS = [
+  { id:'antes',    label:'Antes do vencimento' },
+  { id:'carteira', label:'Carteira preventiva' }
+];
+const paramNum = (k, padrao) => { const v = DATA.config.params[k]; return v === '' || v == null || !isFinite(num(v)) ? padrao : num(v); };
+const janelaPrev = () => paramNum('preventiva_janela_dias', 5);
+const temCarteira = () => DATA.carteira.length > 0;
+const quandoVence = d => d < 0 ? 'venceu' : d === 0 ? 'vence hoje' : d === 1 ? 'amanhã' : `em ${d} dias`;
+// uma linha por cliente da carteira, com títulos a vencer, situação na fila e último contato preventivo
+function linhasPrev(){
+  const h = today(), jan = janelaPrev(), busca = paramNum('preventiva_busca_dias', 35);
+  const av = new Map(), it = new Map(), fila = new Map(DATA.fila.map(f => [f.codigo, f]));
+  DATA.a_vencer.forEach(t => (av.get(t.codigo) || av.set(t.codigo, []).get(t.codigo)).push(t));
+  DATA.interacoes.forEach(i => { if (i.tipo_contato === 'Preventiva') (it.get(i.codigo) || it.set(i.codigo, []).get(i.codigo)).push(i); });
+  return DATA.carteira.map(c => {
+    const tits = (av.get(c.codigo) || []).slice().sort((a, b) => a.dias_para_vencer - b.dias_para_vencer || num(b.valor) - num(a.valor));
+    const jt = tits.filter(t => t.dias_para_vencer <= jan);
+    const t0 = tits[0];
+    const prox = t0 ? { venc: t0.vencimento_util || t0.vencimento, valor: num(t0.valor), dias: t0.dias_para_vencer, fonte: 'Sense' }
+      : c.prox_venc_si && parseD(c.prox_venc_si) ? { venc: String(c.prox_venc_si).slice(0, 10), valor: num(c.prox_valor_si), dias: daysBetween(h, c.prox_venc_si), fonte: 'SI' } : null;
+    // ciclo = desde que o título entrou na busca do Sense (vencimento − preventiva_busca_dias)
+    const desde = prox && parseD(prox.venc) ? ymd(new Date(parseD(prox.venc).getTime() - busca * 864e5)) : ymd(new Date(parseD(h).getTime() - busca * 864e5));
+    const ult = (it.get(c.codigo) || []).filter(i => String(i.data_hora).slice(0, 10) >= desde).sort((a, b) => String(b.data_hora).localeCompare(String(a.data_hora)))[0];
+    const f = fila.get(c.codigo);
+    const st = ult && ult.retorno_em && String(ult.retorno_em).slice(0, 10) <= h ? 'Retorno hoje' : ult ? (ult.status_definido || 'Lembrete enviado') : 'Sem contato preventivo';
+    return { codigo: c.codigo, cliente: c.cliente || (f && f.cliente) || c.codigo, cnpj: c.cnpj || (f && f.cnpj) || '', responsavel: c.responsavel || '', c, tits, jt, prox,
+      valorJanela: jt.reduce((s, t) => s + num(t.valor), 0), diasJanela: jt.length ? jt[0].dias_para_vencer : null,
+      fila: f, naFila: !!f && f.situacao === 'Na fila', ult, _st: st };
+  });
+}
+function basePrev(){
+  return linhasPrev().filter(p => (!UI.resp || p.responsavel === UI.resp) && (!UI.busca || casaBusca(p, UI.busca)));
+}
+const noAntes = p => p.jt.length > 0 && !p.naFila;
+function renderTabsPrev(){
+  const b = basePrev(), n = { antes: b.filter(noAntes).length, carteira: b.length };
+  const ret = b.filter(p => noAntes(p) && p._st === 'Retorno hoje').length;
+  $('tabs').innerHTML = PTABS.map(t => `<button type="button" class="tab" aria-pressed="${UI.tabPrev === t.id}" data-tab="${t.id}">${esc(t.label)} <span class="c num arrow-badge" data-size="sm" data-shape="pill" data-variant="soft" data-tone="${t.id === 'antes' && ret ? 'premium' : 'neutral'}">${n[t.id]}</span></button>`).join('');
+}
+function renderCardsPrev(){
+  const b = basePrev(), h = today(), jan = janelaPrev(), antes = b.filter(noAntes);
+  const hoje = antes.filter(p => p.diasJanela === 0), ret = b.filter(p => p._st === 'Retorno hoje');
+  const cont = DATA.interacoes.filter(i => i.tipo_contato === 'Preventiva' && String(i.data_hora).slice(0, 10) === h && (!UI.resp || i.responsavel === UI.resp));
+  const sum = a => a.reduce((s, p) => s + p.valorJanela, 0);
+  $('cards').innerHTML = `
+    <div class="card hero"><div class="l">Carteira preventiva</div><div class="v num">${b.length}</div><div class="s">${temCarteira() ? `${b.filter(p => p.naFila).length} também na fila de cobrança` : 'ainda não carregada'}</div></div>
+    <div class="card accent"><div class="l">Vencem em até ${jan} dias</div><div class="v num">${antes.length}</div><div class="s">${brlK(sum(antes))} · fora quem já está na fila</div></div>
+    <div class="card red"><div class="l">Vencem hoje</div><div class="v num">${hoje.length}</div><div class="s">${brlK(sum(hoje))}</div></div>
+    <div class="card orange"><div class="l">Retornos para hoje</div><div class="v num">${ret.length}</div><div class="s">agendados no contato preventivo</div></div>
+    <div class="card"><div class="l">Contatos preventivos hoje</div><div class="v num">${cont.length}</div><div class="s">${cont.filter(i => i.sucesso === 'Sim').length} com sucesso</div></div>`;
+}
+const COLS_PREV = [
+  { k:'cliente', l:'Cliente', v:p => p.cliente },
+  { k:'_st', l:'Preventiva', v:p => p._st === 'Retorno hoje' ? 0 : p.ult ? 2 : 1 },
+  { k:'responsavel', l:'Responsável', v:p => p.responsavel },
+  { k:'prox', l:'Próximo vencimento', v:p => p.prox ? p.prox.dias : 9999 },
+  { k:'valor', l:'Valor', r:1, v:p => p.jt.length ? p.valorJanela : p.prox ? p.prox.valor : 0 },
+  { k:'faixa_habitual', l:'Faixa habitual', v:p => String(p.c.faixa_habitual || '') },
+  { k:'flag_postergacao', l:'Postergação', v:p => p.c.flag_postergacao === 'Sim' ? 1 : 0 },
+  { k:'fica_ate', l:'Fica até', v:p => String(p.c.fica_ate || '') },
+  { k:'fila', l:'Cobrança agora', v:p => p.naFila ? 1 : 0 },
+  { k:'ult', l:'Último contato preventivo', v:p => p.ult ? String(p.ult.data_hora) : '' }
+];
+function renderTabelaPrev(){
+  const t = PTABS.find(x => x.id === UI.tabPrev) || PTABS[0], jan = janelaPrev();
+  let rows = basePrev(); if (t.id === 'antes') rows = rows.filter(noAntes);
+  if (UI.sort && COLS_PREV.some(c => c.k === UI.sort)) { const c = COLS_PREV.find(c => c.k === UI.sort); rows.sort((a, b) => { const x = c.v(a), y = c.v(b); return (x > y ? 1 : x < y ? -1 : 0) * UI.dir; }); }
+  else if (t.id === 'antes') rows.sort((a, b) => a.diasJanela - b.diasJanela || b.valorJanela - a.valorJanela);   // vence antes, depois maior valor
+  else rows.sort((a, b) => (a.prox ? a.prox.dias : 9999) - (b.prox ? b.prox.dias : 9999) || String(a.cliente).localeCompare(String(b.cliente)));
+  $('listTitle').textContent = t.label;
+  const valor = p => p.jt.length ? p.valorJanela : p.prox ? p.prox.valor : 0;
+  $('tblCount').textContent = rows.length ? `${rows.length} cliente${rows.length > 1 ? 's' : ''} · ${brl(rows.reduce((s, p) => s + valor(p), 0))}` : '';
+  $('tbl').tHead.innerHTML = '<tr>' + COLS_PREV.map(c => `<th class="${c.r ? 'r' : ''}" data-sort="${c.k}">${c.l}${UI.sort === c.k ? `<span class="s">${UI.dir > 0 ? '▴' : '▾'}</span>` : ''}</th>`).join('') + '</tr>';
+  const body = $('tbl').tBodies[0];
+  if (!rows.length) {
+    const msg = !temCarteira() ? 'Carteira preventiva ainda não carregada. Ela aparece aqui quando a aba Carteira estiver na planilha.'
+      : t.id === 'antes' ? `Nenhum cliente da carteira vence nos próximos ${jan} dias com os filtros atuais (quem já está na fila de cobrança não aparece aqui).`
+      : 'Nenhum cliente da carteira com os filtros atuais.';
+    body.innerHTML = `<tr><td colspan="${COLS_PREV.length}"><div class="empty">${esc(msg)}</div></td></tr>`; $('more').hidden = true; return;
+  }
+  const vis = rows.slice(0, UI.shown);
+  body.innerHTML = vis.map(p => {
+    const stripe = p._st === 'Retorno hoje' ? 'var(--color-feedback-premium)' : noAntes(p) ? 'var(--color-action-primary)' : 'var(--color-border-default)';
+    const fs = p.fila && (p.fila.situacao === 'Na fila' || p.fila.situacao === 'Aguardando') ? statusOf(p.fila) : '';
+    return `<tr data-cod="${esc(p.codigo)}" class="${UI.open === p.codigo ? 'sel' : ''}">
+      <td><div class="cli"><span class="stripe" style="--_stripe:${stripe}"></span><div class="cli-t"><span class="nm" title="${esc(p.cliente)}">${esc(p.cliente)}</span><span class="sm">${esc(p.codigo)} · ${esc(p.cnpj)}</span></div></div></td>
+      <td>${tag(p._st)}</td>
+      <td>${esc(p.responsavel || '—')}</td>
+      <td>${p.prox ? `<b>${esc(quandoVence(p.prox.dias))}</b> <span class="sm">${fmtD(p.prox.venc)}${p.prox.fonte === 'SI' ? ' · pelo SI' : ''}</span>` : '<span class="sm">—</span>'}</td>
+      <td class="r">${brl(valor(p))}</td>
+      <td>${esc(p.c.faixa_habitual || '—')}${p.c.quando_atrasa ? ` <span class="sm">· atrasa ${esc(p.c.quando_atrasa)}</span>` : ''}</td>
+      <td>${p.c.flag_postergacao === 'Sim' ? `<span title="${esc(p.c.postergacao_resumo || '')}">${badge('Pede postergação', 'warning')}</span>` : '<span class="sm">—</span>'}</td>
+      <td>${p.c.fica_ate ? fmtD(p.c.fica_ate) : '<span class="sm">—</span>'}</td>
+      <td>${fs ? tag(fs) : '<span class="sm">não</span>'}</td>
+      <td>${p.ult ? `${fmtDT(p.ult.data_hora)} <span class="sm">· ${esc(p.ult.responsavel || '')}</span>` : '<span class="sm">nenhum</span>'}</td>
+    </tr>`; }).join('');
+  const rest = rows.length - vis.length;
+  $('more').hidden = rest <= 0; $('btnMore').textContent = `Mostrar mais (${rest} restantes)`;
+}
+
+// ficha do cliente da carteira
+function abrirPrev(cod){
+  const p = linhasPrev().find(x => x.codigo === cod); if (!p) { fechar(); return; }
+  UI.open = cod; UI.modo = 'prev';
+  const c = p.c, f = { codigo: p.codigo, cliente: p.cliente, responsavel: p.responsavel }, jan = janelaPrev();
+  const hist = DATA.interacoes.filter(i => i.codigo === cod).sort((a, b) => String(b.data_hora).localeCompare(String(a.data_hora)));
+  const alerts = [];
+  if (p.naFila || (p.fila && p.fila.situacao === 'Aguardando')) alerts.push(`<div class="alert-box ab-orange"><b>Também na fila de cobrança</b> (${esc(statusOf(p.fila))}, ${num(p.fila.dias_atraso_max)} dias de atraso). <button class="lnk" type="button" id="pvCob">Abrir ficha de cobrança</button></div>`);
+  if (p._st === 'Retorno hoje') alerts.push(`<div class="alert-box ab-orange"><b>Retorno agendado:</b> ${fmtDT(p.ult.retorno_em)}.</div>`);
+  if (c.flag_postergacao === 'Sim') alerts.push(`<div class="alert-box ab-orange"><b>Costuma pedir postergação</b>${c.postergacao_resumo ? ': ' + esc(c.postergacao_resumo) : '.'}</div>`);
+  if (!p.tits.length) alerts.push(`<div class="alert-box ab-gulf">Nenhum título a vencer no Sense nos próximos dias.${c.prox_venc_si ? ` Próxima mensalidade segundo o SI: <b>${fmtD(c.prox_venc_si)}</b> · ${brl(c.prox_valor_si)}.` : ''}</div>`);
+  const kv = (k, v) => `<div><div class="k">${k}</div><div class="vv" title="${esc(v)}">${esc(v || '—')}</div></div>`;
+  $('drawer').innerHTML = `
+    <div class="dr-head">
+      <div class="ttl">
+        <h2>${esc(p.cliente)}</h2>
+        <div class="dr-meta"><span>Código ${esc(p.codigo)}</span><span>·</span><span>CNPJ ${esc(fmtCNPJ(p.cnpj))}</span><button class="copy" type="button" data-copy="${esc(p.cnpj)}">copiar</button>${badge('Carteira preventiva', 'accent')}${tag(p._st)}</div>
+      </div>
+      ${btnFechar()}
+    </div>
+    <div class="dr-body">
+      ${alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : ''}
+      <div class="dr-sec">
+        <h3>Por que está na carteira</h3>
+        <div class="kv">
+          ${kv('Responsável', p.responsavel)}
+          ${kv('Faixa habitual', c.faixa_habitual)}
+          ${kv('Quando atrasa', c.quando_atrasa)}
+          ${kv('Atrasos em 12 meses', c.atrasos_12m === '' || c.atrasos_12m == null ? '' : String(c.atrasos_12m))}
+          ${kv('Maior atraso', c.maior_atraso === '' || c.maior_atraso == null ? '' : num(c.maior_atraso) + ' dias')}
+          ${kv('Último atraso', c.ultimo_atraso_venc ? `venc. ${fmtD(c.ultimo_atraso_venc)}${c.ultimo_atraso_pago_em ? ' · pago ' + fmtD(c.ultimo_atraso_pago_em) : ' · em aberto'}` : '')}
+          ${kv('Fica na carteira até', c.fica_ate ? fmtD(c.fica_ate) : '')}
+          ${kv('Forma de pagamento', c.forma_pagamento)}
+          ${kv('E-mail no SI', c.email_si)}
+        </div>
+      </div>
+      <div class="dr-sec">
+        <h3>Títulos a vencer ${badge(p.tits.length)}</h3>
+        ${p.tits.length ? `<div class="mini-wrap"><table class="mini"><thead><tr><th>Vencimento</th><th>Quando</th><th class="r">Valor</th><th>Documento</th><th>Tipo</th></tr></thead><tbody>
+          ${p.tits.map(t => `<tr><td>${fmtD(t.vencimento)}${t.vencimento_util && t.vencimento_util !== t.vencimento ? ` <span class="sm">(útil ${fmtD(t.vencimento_util)})</span>` : ''}</td><td>${t.dias_para_vencer <= jan ? `<b>${esc(quandoVence(t.dias_para_vencer))}</b>` : esc(quandoVence(t.dias_para_vencer))}</td><td class="r">${brl(t.valor)}</td><td>${esc(t.ref_doc || '—')}</td><td>${esc(t.tipo || '—')}</td></tr>`).join('')}
+          </tbody></table></div>` : `<div class="empty compact">Nenhum título a vencer no Sense.</div>`}
+      </div>
+      <div class="dr-sec" id="ctBox">${contatosHTML(f)}</div>
+      <div class="dr-sec">
+        <h3>Registrar contato preventivo</h3>
+        ${formPrevHTML(p, f)}
+      </div>
+      <div class="dr-sec">${histHTML(hist, true)}</div>
+    </div>`;
+  mostrarDrawer('Cliente da carteira preventiva');
+  document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.cod === cod));
+  ligarCopiar($('drawer').querySelector('.dr-head'));
+  if ($('pvCob')) $('pvCob').onclick = () => abrir(cod);
+  ligarContatos(f); ligarFormPrev(p, f);
+}
+function formPrevHTML(p, f){
+  const opt = (arr, cur) => arr.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const pode = podeCadastrarCt(f.codigo);
+  return `<form class="form" id="frmPrev" autocomplete="off">
+    <div class="field full"><label class="arrow-label" for="fCt">Com quem falou (ou tentou falar)</label><select class="ctl" id="fCt">${ctOpcoes(f)}</select>
+      <div class="ct-sel-info sm" id="fCtInfo"></div></div>
+    ${pode ? `<div class="ct-form full" id="fCtNovo" hidden>${ctCamposHTML('fCtN')}<p class="sm full note">O contato fica salvo na planilha e aparece na próxima vez, para todas.</p></div>` : ''}
+    <div class="field"><label class="arrow-label" for="fCanal">Canal</label><select class="ctl" id="fCanal">${opt(DATA.config.canal, 'WhatsApp')}</select></div>
+    <div class="field"><label class="arrow-label" for="fPSt">Situação</label><select class="ctl" id="fPSt">${opt(DATA.config.status_preventivo, DATA.config.status_preventivo[0])}</select></div>
+    <div class="switch-row">
+      <label class="arrow-switch" data-size="md"><input class="arrow-switch__input" type="checkbox" role="switch" id="fSuc" checked><span class="arrow-switch__track" aria-hidden="true"><span class="arrow-switch__thumb"></span></span><span class="arrow-switch__label">Conseguiu falar com o cliente</span></label>
+      <span class="state" id="fSucTxt" aria-hidden="true">Sim</span>
+    </div>
+    <div class="field"><label class="arrow-label" for="fPTit">Título</label><select class="ctl" id="fPTit">${p.tits.map(t => `<option value="${esc(t.titulo_id)}">${fmtD(t.vencimento)} · ${brl(t.valor)} (${esc(quandoVence(t.dias_para_vencer))})</option>`).join('')}<option value="">— nenhum título específico</option></select></div>
+    <div class="field"><label class="arrow-label" for="fRet">Retornar em <span class="muted" id="fRetHint">(opcional)</span></label><input class="ctl" id="fRet" type="datetime-local" value=""></div>
+    <div class="field full"><label class="arrow-label" for="fRes">Resumo <span class="muted">(opcional)</span></label><textarea class="ctl" id="fRes" placeholder="Ex.: lembrei do vencimento de sexta; financeiro confirmou o boleto"></textarea></div>
+    <div class="err full" id="frmErr" role="alert" hidden></div>
+    <div class="full form-actions"><button class="arrow-btn" data-variant="primary" data-tone="accent" data-size="md" type="submit" id="btnSalvar">Salvar contato preventivo</button></div>
+  </form>`;
+}
+const msgErroPrev = err => ({
+  cliente_nao_encontrado: 'Este cliente não está na aba Carteira da planilha. Clique em Atualizar dados.',
+  informe_a_situacao: 'Escolha a situação.',
+  acao_invalida: 'O n8n ainda não tem o registro preventivo (workflow 03 desatualizado). Nada foi gravado; avise o Felipe.',
+  falha_ao_gravar_interacao: 'O n8n não conseguiu gravar na aba Interacoes (' + (err.detalhe || 'sem detalhe') + '). Avise o Felipe; seus dados continuam no formulário.'
+}[err.message] || 'Não foi possível salvar (' + err.message + '). Seus dados continuam no formulário; tente de novo.');
+function ligarFormPrev(p, f){
+  const sync = () => { $('fRetHint').textContent = $('fPSt').value === 'Retorno agendado' ? '(obrigatório)' : '(opcional)'; };
+  $('fPSt').onchange = sync; sync();
+  ligarCtSel(f);
+  $('frmPrev').onsubmit = async e => {
+    e.preventDefault();
+    const er = $('frmErr'), st = $('fPSt').value, ret = $('fRet').value; er.hidden = true;
+    const falha = m => { er.textContent = m; er.hidden = false; };
+    let ctSel = $('fCt').value, novoCt = null;
+    if (ctSel === '__novo') { novoCt = lerContato('fCtN'); const m = validarContato(novoCt); if (m) return falha('Contato novo: ' + m); }
+    if (!st) return falha('Escolha a situação.');
+    if (st === 'Retorno agendado' && !ret) return falha('Informe quando retornar.');
+    if (ret && !ehDataHora(ret)) return falha('Informe dia e hora do retorno.');
+    const b = $('btnSalvar'); b.disabled = true; b.textContent = 'Salvando…';
+    const solta = () => { b.disabled = false; b.textContent = 'Salvar contato preventivo'; };
+    if (novoCt) {
+      try { const c = await salvarContatoApi(f, novoCt); atualizarContatos(f); const g = grupoDe(f.codigo, c.contato_id); ctSel = g ? g.contato_id : ''; $('fCt').value = ctSel; $('fCt').dispatchEvent(new Event('change')); }
+      catch (err) { falha(msgErroContato(err)); solta(); return; }
+    }
+    const canal = $('fCanal').value, ct = grupoDe(f.codigo, ctSel);
+    const body = { acao:'registrar_preventivo', codigo:f.codigo, responsavel:USER || p.responsavel, canal, sucesso:$('fSuc').checked ? 'Sim' : 'Não', status:st, resumo:$('fRes').value.trim(),
+      retorno_em:ret, titulo_id:$('fPTit').value, contato_id: ct ? ct.contato_id : '', contato_nome: ct ? ct.nome : '', contato_meio: meioDe(ct, canal) };
+    try {
+      const r = await api(CONFIG.ENDPOINT_ACAO, { method:'POST', body });
+      const i = r.interacao || { id:'INT-' + Date.now(), data_hora:nowStr(), cliente:p.cliente, iniciado_por:'Cobrança', status_definido:st, ...body };
+      DATA.interacoes.push({ ...i, codigo:String(i.codigo ?? f.codigo), tipo_contato:'Preventiva' }); indexarContatos();
+      toast('Contato preventivo salvo · ' + st);
+      renderTudo(); abrirPrev(f.codigo);
+    } catch (err) { falha(msgErroPrev(err)); solta(); }
+  };
+}
 
 /* ================= REGISTRAR CONTATO (botão do topo) ================= */
 // busca por nome (sem acento, qualquer ordem de palavras), código, CNPJ (com ou sem pontuação)
@@ -1336,13 +1697,19 @@ function colunasSI(rows){
   return null;
 }
 
-// Liquidado = pago. Autorizado (cartão) com data de transação = pago (só falta a adquirente liquidar).
+// Liquidado = pago. Autorizado (cartão) = pago (03/12: mesmo sem data de transação; só falta a adquirente liquidar).
 function situacaoSI(st, transacao){
   const s = semAcento(st);
-  if (s === 'liquidado') return 'pago';
-  if (s === 'autorizado' && isoDe(transacao)) return 'pago';
+  if (s === 'liquidado' || s === 'autorizado') return 'pago';
   if (s === 'cancelado' || s === 'cobranca indevida') return 'cancelado';
   return 'aberto';
+}
+
+// 03/12: data do pagamento no SI = Transação (no cartão a coluna Pagamento é a data de crédito, ~D+30); senão Pagamento.
+// Data no futuro (crédito ainda não caiu) vira hoje.
+function dataPagSI(transacao, pagamento){
+  const d = transacao || pagamento || '';
+  return d && d > today() ? today() : d;
 }
 
 // Cruza as linhas do SI com as parcelas em aberto da fila.
@@ -1371,7 +1738,7 @@ function cruzarSI(rows, c){
     const id = String(t.titulo_id), ant = achou.get(id);
     if (ant && (ant.viaNf || !viaNf)) continue;
     const st = String(v(r, c.status) ?? '').trim(), tr = v(r, c.transacao);
-    achou.set(id, { t, viaNf, status_si: st, sit: situacaoSI(st, tr), data_pagamento: isoDe(v(r, c.dtpag)) || isoDe(tr), valor_pago: c.pago >= 0 ? numBR(v(r, c.pago)) : '' });
+    achou.set(id, { t, viaNf, status_si: st, sit: situacaoSI(st, tr), data_pagamento: dataPagSI(isoDe(tr), isoDe(v(r, c.dtpag))), valor_pago: c.pago >= 0 ? numBR(v(r, c.pago)) : '' });
   }
   const todos = [...achou.values()];
   return { lidas, abertos: abertos.length, pagos: todos.filter(x => x.sit === 'pago'), cancelados: todos.filter(x => x.sit === 'cancelado'),
@@ -1499,18 +1866,19 @@ function mostrarResultadoSI(r, nome){
 }
 
 /* ================= EVENTS ================= */
-$('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; UI.tab = b.dataset.tab; UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
+$('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; if (UI.area === 'preventiva') UI.tabPrev = b.dataset.tab; else UI.tab = b.dataset.tab; UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
+$('fArea').onchange = e => { if (!e.target.value || e.target.value === UI.area) return; UI.area = e.target.value; UI.sort = null; UI.dir = 1; UI.shown = CONFIG.PAGE_SIZE; fechar(); areaUI(); renderTudo(); };
 $('fResp').onchange = e => { UI.resp = e.target.value; try { localStorage.setItem('cob_resp', UI.resp); } catch {} UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('fFaixa').onchange = e => { UI.faixa = e.target.value; UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('fBusca').oninput = e => { UI.busca = e.target.value.trim(); UI.shown = CONFIG.PAGE_SIZE; renderTudo(); };
 $('btnAtualizar').onclick = () => carregar(true);
 $('btnNovo').onclick = () => abrirNovo();
 $('btnSI').onclick = () => abrirSI();
-$('btnMore').onclick = () => { UI.shown += CONFIG.PAGE_SIZE; renderTabela(); };
-$('tbl').tHead.onclick = e => { const th = e.target.closest('[data-sort]'); if (!th) return; const k = th.dataset.sort; if (UI.sort === k) UI.dir = -UI.dir; else { UI.sort = k; UI.dir = (k==='cliente'||k==='responsavel'||k==='dias_atraso_max')?1:-1; } renderTabela(); };
-$('tbl').tBodies[0].onclick = e => { const tr = e.target.closest('tr[data-cod]'); if (tr) abrir(tr.dataset.cod); };
+$('btnMore').onclick = () => { UI.shown += CONFIG.PAGE_SIZE; (UI.area === 'preventiva' ? renderTabelaPrev : renderTabela)(); };
+$('tbl').tHead.onclick = e => { const th = e.target.closest('[data-sort]'); if (!th) return; const k = th.dataset.sort; if (UI.sort === k) UI.dir = -UI.dir; else { UI.sort = k; UI.dir = (k==='cliente'||k==='responsavel'||k==='dias_atraso_max'||k==='prox'||k==='fica_ate')?1:-1; } renderTudo(); };
+$('tbl').tBodies[0].onclick = e => { const tr = e.target.closest('tr[data-cod]'); if (tr) (UI.area === 'preventiva' ? abrirPrev : abrir)(tr.dataset.cod); };
 $('scrim').onclick = fechar;
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('drawer').hidden) fechar(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (fecharModal()) return; if (!$('drawer').hidden) fechar(); });
 $('btnSair').onclick = () => sair();
 setInterval(() => { if (TOKEN || DEMO) { if (!$('drawer').hidden) return; carregar(false); } }, CONFIG.AUTO_REFRESH_MIN * 60000);
 
@@ -1538,7 +1906,7 @@ function entrar(){
   $('metaUpd').textContent = 'atualizado às ' + hm(new Date());
   montarFiltros(); renderTudo();
 }
-function sair(msg){ TOKEN = null; DEMO = false; DATA = null; fechar(); $('gToken').value = ''; $('gate').hidden = false; const er = $('gateErr'); er.hidden = !msg; if (msg) er.textContent = msg; }
+function sair(msg){ TOKEN = null; DEMO = false; DATA = null; fechar(); UI.area = 'cobranca'; UI.sort = null; $('gToken').value = ''; $('gate').hidden = false; const er = $('gateErr'); er.hidden = !msg; if (msg) er.textContent = msg; }
 
 /* ================= DEMO (dados fictícios) ================= */
 function demoData(){
@@ -1552,11 +1920,13 @@ function demoData(){
   const faixa = faixaDe;
   const cenarios = ['Sem contato','Sem contato','Sem contato','Sem contato','Em negociação','Promessa de pagamento','Promessa quebrada','Retorno hoje','Retorno agendado','Não cobrar – Saving CS','Cancelamento agendado','Aguardando','Pago após','Pago sem'];
   let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  nomes.forEach((nm, i) => {
-    const cod = String(10100 + i*37), cen = cenarios[i % cenarios.length];
+  // 30 clientes com os cenários de sempre + 3 com as situações de 03/12 (no fim, para não mexer nos 30 primeiros)
+  const lista = nomes.map((nm, i) => [nm, cenarios[i % cenarios.length]]).concat([['Atlas Engenharia Elétrica','Cobrar – Saving CS'],['Bússola Contabilidade','Parou de responder'],['Cedro Serviços Médicos','Promessa + retorno']]);
+  lista.forEach(([nm, cen], i) => {
+    const cod = String(10100 + i*37);
     const nTit = cen === 'Aguardando' ? 1 : 1 + Math.floor(rnd()*2.4);
     const val = Math.round((350 + rnd()*2600)/10)*10 - 0.1;
-    const dmax = cen === 'Aguardando' ? 2 + Math.floor(rnd()*2) : cen.startsWith('Pago') ? 8 : 4 + Math.floor(rnd()*70);
+    const dmax = cen === 'Aguardando' ? 2 + Math.floor(rnd()*2) : cen.startsWith('Pago') ? 8 : 5 + Math.floor(rnd()*70);
     let vA = 0, mT = 0;
     for (let k = 0; k < nTit; k++){
       const d = Math.max(1, dmax - k*30); if (k > 0 && d < 1) break;
@@ -1592,6 +1962,9 @@ function demoData(){
     if (cen === 'Retorno agendado'){ const re = add(h,3)+'T10:00'; reg(1,'Retorno agendado',{re, resumo:'Aguardando aprovação interna do pagamento.'}); Object.assign(f,{status:'Retorno agendado',retorno_em:re}); }
     if (cen === 'Não cobrar – Saving CS'){ reg(4,'Não cobrar – Saving CS',{motivo:'Negociação com o CS', resumo:'CS pediu para segurar a cobrança.'}); Object.assign(f,{status:'Não cobrar – Saving CS',nao_cobrar_motivo:'CS Isabel – em saving até ' + fmtD(add(h,10))}); }
     if (cen === 'Cancelamento agendado'){ reg(6,'Cancelamento agendado',{motivo:'Processo de cancelamento', resumo:'Cliente com cancelamento agendado; cobrar as parcelas até a data.'}); f.status='Cancelamento agendado'; }
+    if (cen === 'Cobrar – Saving CS'){ reg(2,'Cobrar – Saving CS',{motivo:'Negociação com o CS', resumo:'Cliente falando com o CS sobre cancelamento; CS confirmou que a cobrança segue normal.'}); f.status='Cobrar – Saving CS'; }
+    if (cen === 'Parou de responder'){ reg(3,'Parou de responder',{sucesso:'Não', motivo:'Sem retorno', resumo:'3 tentativas no WhatsApp e telefone sem resposta.'}); f.status='Parou de responder'; }
+    if (cen === 'Promessa + retorno'){ const pd = add(h, 4), re = H+'T09:00'; reg(2,'Promessa de pagamento',{pd, pv:+(vA+mT).toFixed(2), fa:'Boleto', re, resumo:'Prometeu pagar no boleto; pediu para confirmar hoje cedo se o financeiro liberou.'}); Object.assign(f,{status:'Promessa de pagamento',promessa_data:pd,promessa_valor:+(vA+mT).toFixed(2),retorno_em:re}); }
     if (cen === 'Pago após'){ reg(4,'Promessa de pagamento',{pd:add(h,-1), pv:val, fa:'Boleto', resumo:'Prometeu pagar no boleto atualizado.'}); f.status='Promessa de pagamento'; }
     fila.push(f);
   });
@@ -1608,11 +1981,41 @@ function demoData(){
   const par = naFila.find(f => num(f.dias_atraso_max) > 60 && f !== neg && f !== apr);
   if (par) aprovacoes.push({ id:'L60-'+par.codigo+'-'+par.data_entrada, tipo:'60+ dias', codigo:par.codigo, cliente:par.cliente, situacao:'Parar cobrança', ciclo:par.data_entrada, dias_atraso:par.dias_atraso_max, valor_aberto:par.valor_aberto,
     decidido_por:'Ryane', decidido_em:add(h,-2)+'T09:40', comentario:'CS negociando renovação com desconto; não cobrar até 15/12.', atualizado_em:add(h,-2)+'T09:40' });
-  return { ok:true, hoje:H, gerado_em:H+'T06:30', perfil: CONFIG.LIDERANCA.includes(USER) ? 'lideranca' : 'operacao', aprovacoes, fila, titulos, interacoes:inter, contatos, resumo:[],
+  // carteira preventiva (aba Carteira) + títulos a vencer (aba Titulos_AVencer): 32 clientes só da carteira e 8 que também estão na fila
+  const carteira = [], a_vencer = [];
+  const pre = ['Acácia','Bromélia','Cerejeira','Dália','Eucalipto','Figueira','Girassol','Hortênsia'], suf = ['Serviços Ltda','Comércio','Tecnologia','Logística'];
+  const faixas = ['Em dia','1-4','5-10','11-15'], quando = ['5-10','11-15','16-20','5-10'], formas = ['Boleto','Cartão de crédito','Pix'];
+  const DIAS = [0,2,4,5,7,12,20,30];   // dias para vencer: metade cai na janela de 5 dias
+  const cart = suf.flatMap(s2 => pre.map(p2 => ({ codigo:String(20000 + (pre.indexOf(p2) * 4 + suf.indexOf(s2)) * 13), cliente:p2 + ' ' + s2 })))
+    .concat(fila.filter((f, i) => i % 4 === 0 && i < 30).map(f => ({ codigo:f.codigo, cliente:f.cliente, cnpj:f.cnpj, responsavel:f.responsavel, daFila:true })));
+  cart.forEach((c, k) => {
+    const dom = semAcento(c.cliente.split(' ')[0]);
+    const venc = add(h, DIAS[k % 8]), valor = Math.round((420 + ((k * 137) % 2300)) / 10) * 10 - 0.1;
+    const semSense = k % 10 === 9;   // reserva do SI: o Sense ainda não trouxe o título
+    carteira.push({ codigo:c.codigo, cnpj:c.cnpj || String(30000000000000 + k * 7310197).padStart(14,'0'), cliente:c.cliente, responsavel:c.responsavel || resp[k % 2], origem_responsavel:c.daFila ? 'Fila' : 'Distribuído',
+      faixa_habitual:faixas[k % 4], quando_atrasa:quando[k % 4], atrasos_12m:3 + k % 5, maior_atraso:9 + (k * 7) % 50, ultimo_atraso_venc:add(h, -40 - k), ultimo_atraso_pago_em: c.daFila ? '' : add(h, -30 - k),
+      fica_ate: c.daFila ? '' : add(h, 150 - k), flag_postergacao: k % 5 === 0 ? 'Sim' : 'Não', postergacao_resumo: k % 5 === 0 ? 'Pediu postergação 2x nos últimos 12 meses' : '',
+      forma_pagamento:formas[k % 3], email_si:'financeiro@' + dom + '.com.br', prox_venc_si:venc, prox_valor_si:valor, gerado_em:'2026-12-01' });
+    if (!semSense) a_vencer.push({ titulo_id:String(980000 + k), ref_doc:String(330000 + k), codigo:c.codigo, cliente:c.cliente, sense_id:String(6000 + k), tipo:'Mensalidade', vencimento:venc, vencimento_util:venc, valor, dias_para_vencer:DIAS[k % 8], status_sense:'Pendente', atualizado_em:H+'T06:30' });
+    if (k % 8 === 2 && !semSense) a_vencer.push({ titulo_id:String(985000 + k), ref_doc:String(335000 + k), codigo:c.codigo, cliente:c.cliente, sense_id:String(6000 + k), tipo:'Mensalidade', vencimento:add(h, 30), vencimento_util:add(h, 30), valor, dias_para_vencer:30, status_sense:'Pendente', atualizado_em:H+'T06:30' });
+    if (!c.daFila && k % 3 !== 2) contatos.push({ contato_id:'S'+(8000+k), codigo:c.codigo, cliente:c.cliente, nome:pessoas[k % pessoas.length][0], cargo:pessoas[k % pessoas.length][1], email:semAcento(pessoas[k % pessoas.length][0].split(' ')[0])+'@'+dom+'.com.br',
+      telefone:'+55479'+String(91000000 + k*2713).slice(0,8), telefone2:'', origem:'Sense', principal:'Sim', ativo:'Sim', observacao:'', criado_em:'2025-03-01T09:00', criado_por:'Sense', atualizado_em:H+'T06:30' });
+  });
+  // contatos preventivos: um lembrete já enviado, um retorno para hoje e um pedido de postergação
+  const prevReg = (k, dd, st, extra) => { const c = carteira[k], t = a_vencer.find(x => x.codigo === c.codigo), ct = contatos.find(x => x.codigo === c.codigo);
+    inter.push({ id:'INT-demo-p'+k, data_hora:add(h,-dd)+'T10:30', codigo:c.codigo, cliente:c.cliente, responsavel:c.responsavel, canal:'WhatsApp', iniciado_por:'Cobrança', sucesso:'Sim', motivo_atraso:'', status_definido:st, resumo:extra.resumo,
+      promessa_data:'', promessa_valor:'', forma_acordo:'', retorno_em:extra.re || '', dias_atraso_no_registro: t ? -t.dias_para_vencer - dd : '', valor_aberto_no_registro: t ? t.valor : '', contato_id: ct ? ct.contato_id : '', contato_nome: ct ? ct.nome : '', contato_meio: ct ? ct.telefone : '', tipo_contato:'Preventiva' }); };
+  prevReg(0, 1, 'Lembrete enviado', { resumo:'Lembrei do vencimento de hoje; financeiro disse que paga no dia.' });
+  prevReg(2, 2, 'Retorno agendado', { re:H+'T15:00', resumo:'Responsável pelo pagamento volta hoje à tarde.' });
+  prevReg(4, 3, 'Pediu postergação', { resumo:'Pediu para pagar 5 dias depois do vencimento.' });
+  return { ok:true, hoje:H, gerado_em:H+'T06:30', perfil: CONFIG.LIDERANCA.includes(USER) ? 'lideranca' : 'operacao', aprovacoes, fila, titulos, interacoes:inter, contatos, resumo:[], carteira, a_vencer,
     config:{ responsavel:['Lilian','Karen'], canal:['WhatsApp','Telefone (55PBX)','Hyperflow','E-mail','Anotação interna'],
       motivo:['Sem retorno','Aguardando recebimento de clientes','Problemas financeiros','Cliente não quis informar','Esquecimento','Não recebeu boleto/NF','Problemas com o banco','Contato errado','Processo de cancelamento','Negociação com o CS','Considera cobrança indevida','Insatisfação com o serviço','Outro'],
-      status:['Sem contato','Em negociação','Retorno agendado','Promessa de pagamento','Não cobrar – Saving CS','Cancelamento agendado'],
-      forma_acordo:['Boleto','Pix','Cartão de crédito','Parcelado','Transferência'], params:{ multa_dia:1, multa_pct_base:0.02, entrada_dias:4, entrada_dias_organico:6, lideranca_dias:60 } } };
+      status:['Sem contato','Em negociação','Retorno agendado','Promessa de pagamento','Não cobrar – Saving CS','Cancelamento agendado','Cobrar – Saving CS','Parou de responder'],
+      forma_acordo:['Boleto','Pix','Cartão de crédito','Parcelado','Transferência'],
+      motivo_baixa:['Pago fora do sistema','Pago e o Sense não baixou','Negociado pela liderança','Cobrança indevida','Outro'],
+      status_preventivo:['Lembrete enviado','Confirmou pagamento no vencimento','Pediu postergação','Sem retorno','Retorno agendado','Contato errado'],
+      params:{ multa_dia:1, multa_pct_base:0.02, entrada_dias:5, entrada_dias_organico:5, lideranca_dias:60, preventiva_janela_dias:5, preventiva_busca_dias:35 } } };
 }
 async function demoApi(path, opts){
   await new Promise(r => setTimeout(r, 250));
@@ -1628,6 +2031,40 @@ async function demoApi(path, opts){
     const now = nowStr();
     return { ok:true, aprovacao:{ ...a, situacao:b.decisao, atualizado_em:now, ...(b.decisao === 'Aprovado' || b.decisao === 'Recusado'
       ? { decidido_por:b.por, decidido_em:now, comentario:b.comentario || '' } : { concluido_por:b.por, concluido_em:now, comentario:b.comentario || a.comentario }) } };
+  }
+  // 03/12 (§6.3): baixa manual de boleto, mesmas validações do n8n
+  if (b.acao === 'baixa_manual') {
+    lider();
+    const t = DATA.titulos.find(x => String(x.titulo_id) === String(b.titulo_id)); if (!t) throw new Error('titulo_nao_encontrado');
+    if (t.pago === 'Sim' || DATA.baixas_si.some(x => x.titulo_id === String(b.titulo_id))) throw new Error('titulo_ja_pago');
+    const dp = String(b.data_pagamento || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dp) || !parseD(dp) || ymd(parseD(dp)) !== dp || dp > today()) throw new Error('data_pagamento_invalida');
+    if (!String(b.motivo || '').trim()) throw new Error('informe_o_motivo');
+    if (b.motivo === 'Outro' && !String(b.detalhe || '').trim()) throw new Error('informe_o_detalhe');
+    const now = nowStr(), ff = DATA.fila.find(x => x.codigo === t.codigo) || {};
+    const motivo = String(b.motivo).trim() + (String(b.detalhe || '').trim() ? ' – ' + String(b.detalhe).trim() : '');
+    const baixa = { titulo_id:String(t.titulo_id), ref_doc:String(t.ref_doc || ''), codigo:t.codigo, cliente:t.cliente, vencimento:t.vencimento, valor:num(t.valor), status_si:'Baixa manual (liderança)', data_pagamento:dp, valor_pago:num(t.valor), importado_em:now, importado_por:b.por, motivo };
+    const interacao = { id:'INT-'+Date.now(), data_hora:now, codigo:t.codigo, cliente:t.cliente, responsavel:b.por, canal:'Anotação interna', iniciado_por:'Cobrança', sucesso:'Sim', motivo_atraso:'', status_definido:ff.status || 'Sem contato',
+      resumo:`Baixa manual pela liderança: boleto ${t.ref_doc || t.titulo_id} (venc. ${fmtD(t.vencimento).replace(/\/(\d{2})$/, '/20$1')}, ${brl(t.valor)}) pago em ${fmtD(dp).replace(/\/(\d{2})$/, '/20$1')}. Motivo: ${motivo}`,
+      promessa_data:'', promessa_valor:'', forma_acordo:'', retorno_em:'', dias_atraso_no_registro:ff.dias_atraso_max ?? '', valor_aberto_no_registro:ff.valor_aberto ?? '', contato_id:'', contato_nome:'', contato_meio:'', tipo_contato:'Cobrança' };
+    return { ok:true, baixa, interacao };
+  }
+  // 03/12 (§6.4): contato preventivo, só grava em Interacoes
+  if (b.acao === 'registrar_preventivo') {
+    const c = DATA.carteira.find(x => x.codigo === String(b.codigo)); if (!c) throw new Error('cliente_nao_encontrado');
+    if (!String(b.status || '').trim()) throw new Error('informe_a_situacao');
+    const t = b.titulo_id ? DATA.a_vencer.find(x => x.titulo_id === String(b.titulo_id)) : null, now = nowStr();
+    return { ok:true, interacao:{ id:'INT-'+Date.now(), data_hora:now, codigo:c.codigo, cliente:c.cliente, responsavel:b.responsavel, canal:b.canal, iniciado_por:'Cobrança', sucesso:b.sucesso, motivo_atraso:'', status_definido:b.status, resumo:b.resumo || '',
+      promessa_data:'', promessa_valor:'', forma_acordo:'', retorno_em:b.retorno_em || '', dias_atraso_no_registro: t ? -num(t.dias_para_vencer) : '', valor_aberto_no_registro: t ? num(t.valor) : '',
+      contato_id:b.contato_id || '', contato_nome:b.contato_nome || '', contato_meio:b.contato_meio || '', tipo_contato:'Preventiva' } };
+  }
+  if (b.acao === 'salvar_contato') {   // cliente da Fila ou da Carteira
+    const cli = DATA.fila.find(x => x.codigo === String(b.codigo)) || DATA.carteira.find(x => x.codigo === String(b.codigo));
+    if (!cli) throw new Error('cliente_nao_encontrado');
+    if (b.contato_id && !String(b.contato_id).startsWith('C-')) throw new Error('contato_nao_editavel');
+    const now = nowStr();
+    return { ok:true, contato:{ contato_id: b.contato_id || 'C-'+Date.now(), codigo:cli.codigo, cliente:cli.cliente, nome:b.nome, cargo:b.cargo || '', email:b.email || '', telefone:b.telefone || '', telefone2:'', origem:'Cobrança', principal:'',
+      ativo: b.ativo === 'Não' ? 'Não' : 'Sim', observacao:b.observacao || '', criado_em:b.criado_em || now, criado_por:b.criado_por, atualizado_em:now } };
   }
   const f = DATA.fila.find(x => x.codigo === String(b.codigo));
   if (!f) throw new Error('cliente_nao_encontrado');
@@ -1645,15 +2082,9 @@ async function demoApi(path, opts){
       decidido_por:'', decidido_em:'', comentario:'', concluido_por:'', concluido_em:'', atualizado_em:now } };
   }
   if (b.acao === 'atribuir') { f.responsavel = b.responsavel; return { ok:true, fila:{ ...f } }; }
-  if (b.acao === 'salvar_contato') {
-    if (b.contato_id && !String(b.contato_id).startsWith('C-')) throw new Error('contato_nao_editavel');
-    const now = nowStr();
-    return { ok:true, contato:{ contato_id: b.contato_id || 'C-'+Date.now(), codigo:f.codigo, cliente:f.cliente, nome:b.nome, cargo:b.cargo || '', email:b.email || '', telefone:b.telefone || '', telefone2:'', origem:'Cobrança', principal:'',
-      ativo: b.ativo === 'Não' ? 'Não' : 'Sim', observacao:b.observacao || '', criado_em:b.criado_em || now, criado_por:b.criado_por, atualizado_em:now } };
-  }
   if (b.acao === 'registrar') {
     const now = nowStr();
-    const it = { id:'INT-'+Date.now(), data_hora:now, codigo:f.codigo, cliente:f.cliente, responsavel:b.responsavel, canal:b.canal, iniciado_por:b.iniciado_por, sucesso:b.sucesso, motivo_atraso:b.motivo_atraso, status_definido:b.status, resumo:b.resumo, promessa_data:b.promessa_data, promessa_valor:b.promessa_valor, forma_acordo:b.forma_acordo, retorno_em:b.retorno_em, dias_atraso_no_registro:f.dias_atraso_max, valor_aberto_no_registro:f.valor_aberto, contato_id:b.contato_id, contato_nome:b.contato_nome, contato_meio:b.contato_meio };
+    const it = { id:'INT-'+Date.now(), data_hora:now, codigo:f.codigo, cliente:f.cliente, responsavel:b.responsavel, canal:b.canal, iniciado_por:b.iniciado_por, sucesso:b.sucesso, motivo_atraso:b.motivo_atraso, status_definido:b.status, resumo:b.resumo, promessa_data:b.promessa_data, promessa_valor:b.promessa_valor, forma_acordo:b.forma_acordo, retorno_em:b.retorno_em, dias_atraso_no_registro:f.dias_atraso_max, valor_aberto_no_registro:f.valor_aberto, contato_id:b.contato_id, contato_nome:b.contato_nome, contato_meio:b.contato_meio, tipo_contato:'Cobrança' };
     Object.assign(f, { status:b.status, promessa_data:b.promessa_data, promessa_valor:b.promessa_valor, retorno_em:b.retorno_em, nao_cobrar_motivo:b.nao_cobrar_motivo,
       qtd_contatos: num(f.qtd_contatos) + (b.canal === 'Anotação interna' ? 0 : 1), ultimo_contato_em:now, ultimo_contato_por:b.responsavel });
     if (b.observacao !== null) f.observacao = b.observacao;
